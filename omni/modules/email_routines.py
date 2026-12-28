@@ -1,15 +1,19 @@
 """Email triage, draft replies, and local routines for OMNI.
 
 Stdlib-only and offline-testable. Nothing here sends mail by default:
-``send()`` is blocked unless called with ``approval=True`` *and* an SMTP
+``send()`` is blocked unless called with ``a trusted per-message approval callback`` *and* an SMTP
 ``config`` dict supplied by the caller (credentials are never stored here).
 """
 from __future__ import annotations
+from omni.storage import read_json, write_json
 
 import json
 import os
 import re
 import smtplib
+import ssl
+from types import MappingProxyType
+from ..privacy import offline
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, time, timedelta
 from email import policy
@@ -181,33 +185,37 @@ def build_draft_reply(email, note: str = None, tone: str = "polite",
                       body=body, in_reply_to=e.headers.get("message-id", ""))
 
 
-def send(draft: DraftReply, approval: bool = False, config: dict = None) -> dict:
-    """Send a draft ONLY with explicit approval and caller-supplied config.
-
-    config keys: host, port (587), from, username, password, use_tls (True),
-    timeout (30). A test may inject config['smtp_factory'] (callable taking
-    (host, port, timeout) and returning an SMTP-like object). Without
-    approval or config this returns a blocked result and sends nothing.
-    """
-    if approval is not True:
-        return {"status": "blocked", "reason": "explicit approval=True required"}
+def send(draft: DraftReply, approval=None, config: dict = None) -> dict:
+    """Send only after trusted UI approval of an exact immutable preview."""
+    if offline() or not callable(approval):
+        return {"status":"blocked","reason":"Trusted per-message approval callback required; offline mode blocks SMTP"}
     if not config or not config.get("host") or not config.get("from"):
-        return {"status": "blocked",
-                "reason": "SMTP config with 'host' and 'from' required"}
-    msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = config["from"], draft.to, draft.subject
-    if draft.in_reply_to:
-        msg["In-Reply-To"] = draft.in_reply_to
-    msg.set_content(draft.body)
-    factory = config.get("smtp_factory") or smtplib.SMTP
-    with factory(config["host"], int(config.get("port", 587)),
-                 timeout=int(config.get("timeout", 30))) as smtp:
-        if config.get("use_tls", True) and hasattr(smtp, "starttls"):
-            smtp.starttls()
-        if config.get("username"):
-            smtp.login(config["username"], config.get("password", ""))
-        smtp.send_message(msg)
-    return {"status": "sent", "to": draft.to, "subject": draft.subject}
+        return {"status":"blocked","reason":"SMTP host and from required"}
+    config=dict(config)
+    if config.get("use_tls",True) is not True:
+        return {"status":"blocked","reason":"Authenticated TLS is mandatory"}
+    try:
+        msg=EmailMessage()
+        msg["From"],msg["To"],msg["Subject"]=config["from"],draft.to,draft.subject
+        if draft.in_reply_to: msg["In-Reply-To"]=draft.in_reply_to
+        msg.set_content(draft.body)
+        preview=MappingProxyType({"from":str(msg["From"]),"to":str(msg["To"]),
+                                 "subject":str(msg["Subject"]),"body":msg.get_content(),
+                                 "in_reply_to":str(msg.get("In-Reply-To","")),
+                                 "host":str(config["host"]),"port":int(config.get("port",587))})
+        if approval(preview) is not True:
+            return {"status":"blocked","reason":"Message not approved"}
+        if offline(): return {"status":"blocked","reason":"Offline mode"}
+        factory=config.get("smtp_factory") or smtplib.SMTP
+        with factory(preview["host"],preview["port"],timeout=30) as smtp:
+            smtp.starttls(context=ssl.create_default_context())
+            if config.get("username"):
+                smtp.login(config["username"],config.get("password",""))
+            refused=smtp.send_message(msg)
+            if refused: return {"status":"partial","reason":"One or more recipients refused"}
+        return {"status":"sent","to":preview["to"],"subject":preview["subject"]}
+    except Exception:
+        return {"status":"failed","reason":"SMTP or approval failed; details withheld for privacy"}
 
 
 send_email = send  # alias; same approval gate
@@ -343,17 +351,12 @@ class RoutineStore:
     def load(self) -> list:
         if not self.path.exists():
             return []
-        data = json.loads(self.path.read_text(encoding="utf-8"))
+        data = read_json(self.path)
         rows = data.get("routines", []) if isinstance(data, dict) else data
         return [Routine.from_dict(r) for r in rows]
 
     def save(self, routines) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps({"routines": [r.to_dict() for r in routines]},
-                             indent=2)
-        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        tmp.write_text(payload, encoding="utf-8")
-        os.replace(tmp, self.path)  # atomic on same filesystem
+        write_json(self.path, {"routines": [r.to_dict() for r in routines]})  # atomic on same filesystem
 
     def add(self, routine: Routine) -> Routine:
         routines = [r for r in self.load() if r.name != routine.name]

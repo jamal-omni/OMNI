@@ -4,6 +4,7 @@ Analysis only. This module never places trades, never guarantees
 predictions, and is not financial advice. Stdlib only, no network.
 """
 from __future__ import annotations
+from omni.storage import read_json, write_json
 
 import json
 import os
@@ -122,7 +123,7 @@ class Watchlist:
     # -- persistence -------------------------------------------------
     def load(self) -> list[dict]:
         if self.path.exists():
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = read_json(self.path)
             raw = data.get("items", []) if isinstance(data, dict) else data
             self._items = [self._clean(i) for i in raw]
         else:
@@ -130,11 +131,7 @@ class Watchlist:
         return self.list()
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        tmp.write_text(json.dumps({"items": self._items}, indent=2),
-                       encoding="utf-8")
-        os.replace(tmp, self.path)
+        write_json(self.path, {"items":self._items})
 
     @staticmethod
     def _clean(item: Mapping[str, Any]) -> dict:

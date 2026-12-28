@@ -35,8 +35,8 @@ final class SpeechRecognizer: ObservableObject {
     }
 
     private func beginRecording() {
-        guard let recognizer, recognizer.isAvailable else {
-            errorMessage = "Speech recognizer unavailable on this device."
+        guard let recognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
+            errorMessage = "On-device speech unavailable for this device or language; type instead."
             return
         }
         do {
@@ -46,6 +46,7 @@ final class SpeechRecognizer: ObservableObject {
 
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
+            request.requiresOnDeviceRecognition = true
             self.request = request
             transcript = ""
 

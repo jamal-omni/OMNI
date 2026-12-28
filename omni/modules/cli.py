@@ -1,17 +1,20 @@
 """CLI dispatch for OMNI modules: email/routine/social/finance/game/stream."""
 import json, sys
+from ..log import log_event
 from . import email_routines as er, social_analytics as sa
 from .finance_watchlist import Watchlist, DISCLAIMER
 from .game_assistant import GameAssistant
 from . import streaming_voice as sv
 
-def run_module_command(cmd):
+def _run_module_command(cmd):
     """cmd: list like ['finance','add','AAPL']. Returns exit code, or None if not a module command."""
     if not cmd: return None
     head, args = cmd[0].lower(), cmd[1:]
     if head == "email":
         if args and args[0] == "triage" and len(args) > 1:
-            raw = open(args[1], "rb").read(); mail = er.parse_email(raw)
+            with open(args[1], "rb") as f: raw=f.read(8*1024*1024+1)
+            if len(raw)>8*1024*1024: raise ValueError("Email too large")
+            mail = er.parse_email(raw)
             print(f"From: {mail.sender_name} <{mail.sender_address}>\nSubject: {mail.subject}")
             print("Category:", er.triage(mail)); print("Summary:", er.summarize(mail))
             items = er.extract_action_items(mail)
@@ -49,7 +52,8 @@ def run_module_command(cmd):
     if head == "game":
         ga = GameAssistant()
         if args[:1] == ["timers"]:
-            for t in ga.list_timers(): print(t); return 0
+            for t in ga.list_timers(): print(t)
+            return 0
         if args[:1] == ["timer"] and len(args) >= 3:
             ga.add_timer(args[1], minutes=float(args[2])); print("Timer set:", args[1], args[2], "min"); return 0
         if args[:1] == ["plan"] and len(args) > 1:
@@ -58,8 +62,19 @@ def run_module_command(cmd):
             ga.add_task(args[1], reward=float(args[2]), minutes=float(args[3])); print("Task saved:", args[1]); return 0
         print("Usage: omni game timers|timer <name> <min>|task <name> <reward> <min>|plan <minutes>"); return 0
     if head == "stream":
-        print("Gemini Live available:", sv.is_available())
+        print("Gemini Live prerequisites present:", sv.is_available(), "(live transport disabled pending verification)")
         missing = sv.missing_requirements()
         if missing: print("Missing:", "; ".join(missing), "- falling back to standard voice loop (omni --voice)")
         return 0
     return None
+
+
+def run_module_command(cmd):
+    try:
+        result=_run_module_command(cmd)
+        if result is not None and cmd:
+            log_event("module_completed",capability=cmd[0].lower())
+        return result
+    except (OSError,ValueError,TypeError,KeyError,OverflowError):
+        print("Invalid module input or local data. No automatic recovery; check command and data.",file=sys.stderr)
+        return 2
