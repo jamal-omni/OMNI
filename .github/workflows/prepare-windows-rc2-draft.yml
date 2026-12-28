@@ -1,0 +1,76 @@
+name: Prepare patched Windows RC2 draft
+on:
+  push:
+    branches: ['release/prepare-v0.1.1-rc2-draft']
+permissions:
+  contents: read
+jobs:
+  prepare-draft:
+    if: github.event.created && github.repository == 'jamal-omni/OMNI'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    steps:
+      - name: Verify exact Windows RC2 artifact and attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 52387264265 --repo "$GITHUB_REPOSITORY" --name OMNI-Windows-x64-v0.1.1-rc.2 --dir candidate
+          python - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path("candidate")
+          assert hashlib.sha256((p/"OMNI.exe").read_bytes()).hexdigest()=="7740662ef4cd0e2a397c98f176ea123c7dc179c4263df75b2c5f1d263e5edfac"
+          m=json.loads((p/"build-metadata.json").read_text())
+          assert m["source_commit"]=="2d6b4c9f6b043d086a71a50e140470b3137b50f7"
+          assert m["python"].startswith("3.13.18")
+          assert m["runtime_archive_sha256"]=="92289fa6f7d1a60d0f2d16518af4e18061a6a2f9408876ff8b74a7c7e87c212b"
+          assert "NotSigned" in (p/"authenticode.txt").read_text(encoding="utf-8-sig")
+          print("PASS: exact patched-runtime unsigned Windows executable")
+          PY
+          gh attestation verify candidate/OMNI.exe --repo "$GITHUB_REPOSITORY"
+          (cd candidate && zip -q -r ../OMNI-Windows-x64-v0.1.1-rc.2.zip .)
+      - name: Prepare draft release without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'EOF'
+          # Windows v0.1.1 RC2 (unsigned testing draft)
+          Replaces RC1 for evaluation only. Do not publish as a stable or signed release until Authenticode signing and final validation are complete.
+          
+          Built on a native Windows x64 runner from commit 2d6b4c9f6b043d086a71a50e140470b3137b50f7 with hash-verified CPython 3.13.18, PocketSphinx 5.1.1, and 18 pinned Python wheel versions (no known matches returned by the OSV package query on the audit date).
+          
+          108 offline unit tests, 15 packaged executable tests, synthetic local speech decoding, and GitHub build provenance passed. Package metadata includes SHA-256, build revision, a build dependency SPDX inventory, privacy notice and licenses.
+          
+          Hardware microphone, live cloud integrations, native macOS/mobile builds, complete native library SBOM, independent malware scan and trusted publisher signing are not verified release gates. No claim of absolute security or SmartScreen trust is made.
+          
+          Workflow: https://github.com/jamal-omni/OMNI/actions/runs/52387264265
+          Attestation: https://github.com/jamal-omni/OMNI/attestations/88057454
+          
+          GitHub build attestation establishes artifact provenance. It is not an Authenticode signature. Maintain this draft until a legitimate signing credential is available and the final build is verified.
+          EOF
+          if gh release view v0.1.1-rc.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.'
+            exit 1
+          fi
+          gh release create v0.1.1-rc.2 --repo "$GITHUB_REPOSITORY" --target 2d6b4c9f6b043d086a71a50e140470b3137b50f7 --draft --prerelease --title 'OMNI v0.1.1 RC2 (unsigned testing draft)' --notes-file release-notes.md OMNI-Windows-x64-v0.1.1-rc.2.zip candidate/OMNI.exe candidate/OMNI.exe.sha256 candidate/build-metadata.json candidate/build-dependencies.spdx.json
+          gh release view v0.1.1-rc.2 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
+      - name: Preserve historical release and warn against older build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v0.1.1-rc.1 --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft | grep -qx true; then
+            gh release view v0.1.1-rc.1 --repo "$GITHUB_REPOSITORY" --json body --jq .body > rc1-old.md
+            { printf '%s\n\n' '**SUPERSEDED TEST DRAFT: DO NOT PUBLISH.** RC1 embedded the outdated Python 3.11.9 runtime. Use the patched-runtime RC2 draft for evaluation instead.'; cat rc1-old.md; } > rc1-updated.md
+            gh release edit v0.1.1-rc.1 --repo "$GITHUB_REPOSITORY" --title 'OMNI v0.1.1 RC1 (superseded draft; do not publish)' --notes-file rc1-updated.md
+          fi
+          gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" --json body --jq .body > historical-old.md
+          if ! grep -q 'SECURITY NOTICE (2026-12-29)' historical-old.md; then
+            { printf '%s\n\n' '**SECURITY NOTICE (2026-12-29):** This is the historical v0.1.0 release. Its executables predate the security and privacy fixes and should not be relied on for sensitive data or production use. A new Windows release is being prepared; no signed stable replacement has been published. Historical assets are retained unchanged for provenance.'; cat historical-old.md; } > historical-updated.md
+            gh release edit v0.1.0 --repo "$GITHUB_REPOSITORY" --notes-file historical-updated.md
+          fi
