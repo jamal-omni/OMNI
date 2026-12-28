@@ -108,6 +108,13 @@ pip install -r requirements-voice.txt   # SpeechRecognition + PyAudio
 | iOS | `ios/` | SwiftUI starter project — must be built/signed in Xcode on a Mac (Apple requirement). |
 | Android | `android/` | Kotlin starter source — build with Android Studio / Gradle. |
 
+## Grok (social & finance specialist)
+OMNI routes social/trend and finance/market/stock questions to Grok; everything else goes to Gemini.
+Setup: create a key at console.x.ai (the $5 **Prototype** starting point is enough to begin; pay-as-you-go after that),
+then set `XAI_API_KEY` in your environment — never commit the key. Optional `OMNI_GROK_MODEL` (default `grok-4.3`,
+tested online 2026-12-28). Try: `omni social "trending topics for a cartoon channel"` or `omni finance "global signals affecting markets today"`.
+Analysis only — no guaranteed predictions, no auto-trading; trades/purchases always need your explicit approval.
+
 ## Roadmap
 
 - [x] Core assistant, security gates, provider abstraction, activity log
@@ -115,6 +122,7 @@ pip install -r requirements-voice.txt   # SpeechRecognition + PyAudio
 - [x] Voice control core: wake word "Omni", spoken replies (built-in OS voice), optional mic input, approval gate in voice mode
 - [ ] Real-time streaming voice (Gemini Live), always-listening wake word
 - [ ] Email + routines module
+- [x] Grok social/finance specialist routing (grok-4.3, tested online 2026-12-28)
 - [ ] Social analytics module
 - [ ] Finance watchlist + global-signal alerts
 - [ ] Game assistant module: screen understanding, timers, reward planner

@@ -20,7 +20,10 @@ class _HTTP(Provider):
             with urllib.request.urlopen(req,timeout=30) as r: data=json.loads(r.read())
             return data["choices"][0]["message"]["content"]
         except Exception as e: return f"[{self.name}] Request failed: {e}"
-class Grok(_HTTP): name="grok"; env="XAI_API_KEY"; url="https://api.x.ai/v1/chat/completions"; model="grok-4.3"
+class Grok(_HTTP):
+    name="grok"; env="XAI_API_KEY"; url="https://api.x.ai/v1/chat/completions"; model="grok-4.3"
+    def __init__(self, model=None):
+        super().__init__(model or os.environ.get("OMNI_GROK_MODEL","grok-4.3"))
 class OpenAI(_HTTP): name="openai"; env="OPENAI_API_KEY"; url="https://api.openai.com/v1/chat/completions"; model="gpt-4o-mini"
 class Gemini(Provider):
     name="gemini"
