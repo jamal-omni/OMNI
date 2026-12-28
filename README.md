@@ -6,11 +6,11 @@ OMNI is built from scratch as a provider-flexible assistant core: **Google Gemin
 
 ## What OMNI does
 
-- **Voice PC control** — "Omni, open Doomsday", "Omni, show my PC stats", multi-step tasks by voice or text.
+- **Voice PC control** — "Omni, open my game", "Omni, show my PC stats", multi-step tasks by voice or text.
 - **Routines & email** — reminders, schedules, daily briefings; read/summarize/draft email (sends only after your approval).
 - **Social channel optimization** — performance tracking, best posting times, content ideas, analytics summaries (YouTube and more).
 - **Stock-market assistance** — watchlists, market news, and early signals from global events to help you decide. *Analysis only: no AI can guarantee predictions, and OMNI never trades without your approval.*
-- **Game assistant** (Doomsday: Last Survivors first) — planning, timers, routine tasks you approve, and reward optimization. You play the skill parts; OMNI handles planning and routines. *No anti-cheat evasion, no spending without approval.*
+- **Game assistant** — planning, timers, routine tasks you approve, and reward optimization. You play the skill parts; OMNI handles planning and routines. *No anti-cheat evasion, no spending without approval.*
 - **General tasks** — apps, files, browser, office work, notes, search.
 
 ## Security model
@@ -93,7 +93,7 @@ python3 -m omni --provider grok "summarize today's market mood"
 - [ ] Email + routines module
 - [ ] Social analytics module
 - [ ] Finance watchlist + global-signal alerts
-- [ ] Game assistant module (Doomsday): screen understanding, timers, reward planner
+- [ ] Game assistant module: screen understanding, timers, reward planner
 - [ ] Android + iOS companion apps
 
 ## License
