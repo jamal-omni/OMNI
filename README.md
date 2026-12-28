@@ -45,15 +45,24 @@ cd omni
 python3 -m omni --help
 ```
 
-Set your API key(s) as environment variables (never commit them):
+### Gemini setup (main brain)
+
+1. Go to [aistudio.google.com](https://aistudio.google.com), sign in, click **Get API key → Create API key** (free tier works for testing).
+2. Set the key as an environment variable — **never commit it** to this repo or put it in code/config:
 
 ```bash
 export GEMINI_API_KEY="..."   # main brain
 export XAI_API_KEY="..."      # Grok specialist (optional)
 export OMNI_PROVIDER=gemini
+# Optional: override the model (default: gemini-flash-latest)
+export OMNI_GEMINI_MODEL=gemini-flash-latest
 ```
 
 Windows (PowerShell): `$env:GEMINI_API_KEY="..."`
+
+Without a key, OMNI still runs its local instant commands and replies gracefully that no key is set.
+
+> **Status (2026-12-28):** Gemini brain tested online with `gemini-flash-latest` — OMNI introduced itself and confirmed it is fully online.
 
 ## Usage
 
@@ -79,6 +88,7 @@ python3 -m omni --provider grok "summarize today's market mood"
 ## Roadmap
 
 - [x] Core assistant, security gates, provider abstraction, activity log
+- [x] Gemini brain wiring (`gemini-flash-latest`, tested online 2026-12-28)
 - [ ] Real-time voice (Gemini Live) + wake word
 - [ ] Email + routines module
 - [ ] Social analytics module

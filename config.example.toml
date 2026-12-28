@@ -3,6 +3,7 @@
 #   GEMINI_API_KEY, XAI_API_KEY, OPENAI_API_KEY
 [omni]
 provider = "gemini"        # gemini | grok | openai | local
+gemini_model = "gemini-flash-latest"  # or set OMNI_GEMINI_MODEL env var
 specialist_provider = "grok"  # social / finance signals
 wake_word = "Omni"
 [security]

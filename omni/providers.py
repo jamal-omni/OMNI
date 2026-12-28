@@ -24,8 +24,9 @@ class Grok(_HTTP): name="grok"; env="XAI_API_KEY"; url="https://api.x.ai/v1/chat
 class OpenAI(_HTTP): name="openai"; env="OPENAI_API_KEY"; url="https://api.openai.com/v1/chat/completions"; model="gpt-4o-mini"
 class Gemini(Provider):
     name="gemini"
-    def __init__(self, model="gemini-2.5-flash"):
-        self.key=os.environ.get("GEMINI_API_KEY",""); self.model=model
+    def __init__(self, model=None):
+        self.key=os.environ.get("GEMINI_API_KEY","")
+        self.model=model or os.environ.get("OMNI_GEMINI_MODEL","gemini-flash-latest")
     def available(self): return bool(self.key)
     def chat(self,prompt):
         if not self.key: return "[gemini] No API key set. Set GEMINI_API_KEY in your environment."
