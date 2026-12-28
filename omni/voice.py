@@ -28,6 +28,28 @@ INSTALL_HINT = ("Voice input needs the optional packages: "
                 "pip install -r requirements-voice.txt "
                 "(SpeechRecognition + PyAudio), plus a microphone.")
 
+def get_language(env=None):
+    """OMNI_LANGUAGE env: 'auto' (default) or e.g. en-US, ur-PK, ar-SA."""
+    env = os.environ if env is None else env
+    return (env.get('OMNI_LANGUAGE') or 'auto').strip() or 'auto'
+
+
+def detect_language(text):
+    """Rough script-based detection for reply/TTS voice choice."""
+    if not text:
+        return 'en-US'
+    if any('\u0600' <= c <= '\u06ff' for c in text):
+        # Urdu-specific letters vs Arabic
+        return 'ur-PK' if any(c in 'ٹڈڑےھںؤ' for c in text) else 'ar-SA'
+    return 'en-US'
+
+
+TRANSCRIBE_PROMPT = ('Transcribe this audio exactly in its original language '
+                     '(auto-detect the language; it may be English, Urdu, Arabic, '
+                     'or any world language). Do not translate. '
+                     'Reply with only the transcript.')
+
+
 _RISKY_VERBS = ("delete", "send", "spend", "trade", "purchase", "buy",
                 "sell", "transfer", "shutdown", "restart")
 _YES = {"yes", "yeah", "yep", "confirm", "approved", "approve", "ok", "okay", "do it"}
@@ -47,7 +69,7 @@ def strip_wake_word(text):
     return re.sub(r"^\s*omni\b[\s,.:!-]*", "", text.strip(), flags=re.I).strip()
 
 
-def _speak_windows(text):
+def _speak_windows(text, language=None):
     try:
         import win32com.client  # type: ignore
         win32com.client.Dispatch("SAPI.SpVoice").Speak(text)
@@ -57,10 +79,15 @@ def _speak_windows(text):
     ps = shutil.which("powershell") or shutil.which("pwsh")
     if not ps:
         return False
-    env = dict(os.environ, OMNI_SPEAK_TEXT=text)
+    env = dict(os.environ, OMNI_SPEAK_TEXT=text,
+               OMNI_SPEAK_LANG=language or detect_language(text))
+    # Pick a matching installed Windows voice if available, else default.
     script = ("Add-Type -AssemblyName System.Speech; "
-              "(New-Object System.Speech.Synthesis.SpeechSynthesizer)"
-              ".Speak($env:OMNI_SPEAK_TEXT)")
+              "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+              "try { $v=$s.GetInstalledVoices() | Where-Object "
+              "{ $_.VoiceInfo.Culture.Name -eq $env:OMNI_SPEAK_LANG } | "
+              "Select-Object -First 1; if ($v) { $s.SelectVoice($v.VoiceInfo.Name) } } "
+              "catch {}; $s.Speak($env:OMNI_SPEAK_TEXT)")
     try:
         subprocess.run([ps, "-NoProfile", "-Command", script],
                        env=env, timeout=60, check=False,
@@ -85,7 +112,7 @@ def speak(text, _runner=None):
     ok = False
     try:
         if sys.platform.startswith("win"):
-            ok = _speak_windows(text)
+            ok = _speak_windows(text, language=detect_language(text))
         elif sys.platform == "darwin" and shutil.which("say"):
             subprocess.run(["say", text], timeout=60, check=False)
             ok = True
@@ -166,7 +193,7 @@ def transcribe_gemini(wav_bytes, env=None, _opener=None):
         return None
     model = env.get('OMNI_GEMINI_MODEL', 'gemini-flash-latest')
     body = json.dumps({'contents': [{'parts': [
-        {'text': 'Transcribe this audio exactly. Reply with only the transcript.'},
+        {'text': TRANSCRIBE_PROMPT},
         {'inline_data': {'mime_type': 'audio/wav',
                          'data': base64.b64encode(wav_bytes).decode()}}]}]}).encode()
     req = urllib.request.Request(
@@ -196,7 +223,15 @@ def transcribe_audio(wav_bytes, recognizer=None, sr_module=None, env=None,
         return None
     frames, rate, width = _wav_params(normalized)
     audio = sr_module.AudioData(frames, rate, width)
-    return recognizer.recognize_google(audio)
+    lang = get_language(env)
+    langs = [lang] if lang != 'auto' else ['en-US', 'ur-PK', 'ar-SA']
+    last = None
+    for code in langs:
+        try:
+            return recognizer.recognize_google(audio, language=code)
+        except Exception as exc:
+            last = exc
+    raise last
 
 
 def listen(timeout=8, phrase_time_limit=10):

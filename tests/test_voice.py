@@ -107,3 +107,28 @@ class TestImprovedListening(unittest.TestCase):
         text = transcribe_audio(make_wav([100]*100), env={'GEMINI_API_KEY': 'x'},
             gemini_fn=boom, google_fn=lambda wav: 'fallback ok')
         self.assertEqual(text, 'fallback ok')
+
+from omni.voice import get_language, detect_language, TRANSCRIBE_PROMPT
+class TestMultilingual(unittest.TestCase):
+    def test_language_config(self):
+        self.assertEqual(get_language({}), 'auto')
+        self.assertEqual(get_language({'OMNI_LANGUAGE': 'ur-PK'}), 'ur-PK')
+        self.assertEqual(get_language({'OMNI_LANGUAGE': 'ar-SA'}), 'ar-SA')
+    def test_detect(self):
+        self.assertEqual(detect_language('what time is it'), 'en-US')
+        self.assertEqual(detect_language('وقت کیا ہے'), 'ur-PK')
+        self.assertEqual(detect_language('كم الساعة'), 'ar-SA')
+    def test_prompt_autodetect_no_translate(self):
+        self.assertIn('auto-detect', TRANSCRIBE_PROMPT)
+        self.assertIn('Do not translate', TRANSCRIBE_PROMPT)
+    def test_google_uses_configured_language(self):
+        seen = []
+        class FakeRec:
+            def recognize_google(self, audio, language=None):
+                seen.append(language); return 'ok'
+        class FakeSR:
+            class AudioData:
+                def __init__(self, *a): pass
+        text = transcribe_audio(make_wav([100]*100), recognizer=FakeRec(),
+                                sr_module=FakeSR, env={'OMNI_LANGUAGE': 'ur-PK'})
+        self.assertEqual(text, 'ok'); self.assertEqual(seen, ['ur-PK'])

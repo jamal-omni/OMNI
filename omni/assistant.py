@@ -17,6 +17,6 @@ class Omni:
         elif low.startswith("search "): out=self.tools.run("web_search",query=t[7:].strip())
         elif low in ("tools","help tools"):
             out="\n".join(f"- {n} [{r}] {d}" for n,r,d in self.tools.list())
-        else: out=self.provider.chat(t)
+        else: out=self.provider.chat("Reply in the same language as the user. User: "+t)
         log_event(f"OUTPUT {out[:200]}")
         return out
