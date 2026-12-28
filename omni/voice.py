@@ -1,15 +1,6 @@
-"""OMNI voice control: text-to-speech, speech-to-text, wake word, voice loop.
-
-Stdlib-first and lightweight:
-- speak() uses the OS voice already installed (Windows SAPI, macOS `say`,
-  Linux espeak/spd-say). No downloads needed for speech output.
-- listen() uses the optional SpeechRecognition + PyAudio packages when
-  installed (see requirements-voice.txt); without them it returns None
-  with a clear install hint instead of failing.
-- Risky actions (delete/send/spend/trade/purchase...) are never
-  auto-approved by voice: the loop asks for explicit confirmation.
-No shell injection: speech text is passed as list arguments or via an
-environment variable, never interpolated into a shell command.
+"""Push-to-talk voice, explicit STT selection and local OS speech output.
+Cloud transcription is disabled by default; the wake word is checked
+after the explicitly activated recording. No voice-only sensitive approval.
 """
 import array
 import base64
@@ -19,9 +10,11 @@ import os
 import re
 import urllib.request
 import wave
-import shutil
+from pathlib import Path
 import subprocess
 import sys
+
+from .privacy import offline, child_env, request_json, model_id
 
 WAKE_WORD = "omni"
 INSTALL_HINT = ("Voice input needs the optional packages: "
@@ -52,7 +45,7 @@ TRANSCRIBE_PROMPT = ('Transcribe this audio exactly in its original language '
 
 _RISKY_VERBS = ("delete", "send", "spend", "trade", "purchase", "buy",
                 "sell", "transfer", "shutdown", "restart")
-_YES = {"yes", "yeah", "yep", "confirm", "approved", "approve", "ok", "okay", "do it"}
+
 
 
 def is_wake_word(text):
@@ -76,10 +69,10 @@ def _speak_windows(text, language=None):
         return True
     except Exception:
         pass
-    ps = shutil.which("powershell") or shutil.which("pwsh")
-    if not ps:
+    ps = Path(os.environ.get("SystemRoot", r"C:\Windows"))/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+    if not ps.is_file():
         return False
-    env = dict(os.environ, OMNI_SPEAK_TEXT=text,
+    env = dict(child_env(), OMNI_SPEAK_TEXT=text,
                OMNI_SPEAK_LANG=language or detect_language(text))
     # Pick a matching installed Windows voice if available, else default.
     script = ("Add-Type -AssemblyName System.Speech; "
@@ -89,8 +82,8 @@ def _speak_windows(text, language=None):
               "Select-Object -First 1; if ($v) { $s.SelectVoice($v.VoiceInfo.Name) } } "
               "catch {}; $s.Speak($env:OMNI_SPEAK_TEXT)")
     try:
-        subprocess.run([ps, "-NoProfile", "-Command", script],
-                       env=env, timeout=60, check=False,
+        subprocess.run([str(ps), "-NoProfile", "-Command", script],
+                       env=env, timeout=60, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
     except Exception:
@@ -113,14 +106,14 @@ def speak(text, _runner=None):
     try:
         if sys.platform.startswith("win"):
             ok = _speak_windows(text, language=detect_language(text))
-        elif sys.platform == "darwin" and shutil.which("say"):
-            subprocess.run(["say", text], timeout=60, check=False)
+        elif sys.platform == "darwin" and Path("/usr/bin/say").is_file():
+            subprocess.run(["/usr/bin/say", "--", text], timeout=60, check=True, env=child_env())
             ok = True
         else:
             for exe, args in (("spd-say", ["-w"]), ("espeak", []), ("espeak-ng", [])):
-                path = shutil.which(exe)
-                if path:
-                    subprocess.run([path, *args, text], timeout=60, check=False,
+                path = Path("/usr/bin")/exe
+                if path.is_file() and not path.is_symlink():
+                    subprocess.run([str(path), *args, "--", text], timeout=60, check=True, env=child_env(),
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     ok = True
                     break
@@ -185,13 +178,13 @@ def _wav_params(wav_bytes):
         return w.readframes(w.getnframes()), w.getframerate(), w.getsampwidth()
 
 
-def transcribe_gemini(wav_bytes, env=None, _opener=None):
+def transcribe_gemini(wav_bytes, env=None, _opener=None, *, allow_cloud=False):
     """Transcribe WAV with Gemini; key only from GEMINI_API_KEY env."""
     env = os.environ if env is None else env
     key = env.get('GEMINI_API_KEY', '')
-    if not key:
+    if not key or not allow_cloud or offline(env):
         return None
-    model = env.get('OMNI_GEMINI_MODEL', 'gemini-flash-latest')
+    model = model_id(env.get('OMNI_GEMINI_MODEL', 'gemini-flash-latest'))
     body = json.dumps({'contents': [{'parts': [
         {'text': TRANSCRIBE_PROMPT},
         {'inline_data': {'mime_type': 'audio/wav',
@@ -199,52 +192,56 @@ def transcribe_gemini(wav_bytes, env=None, _opener=None):
     req = urllib.request.Request(
         f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
         data=body, headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
-    opener = _opener or urllib.request.urlopen
-    with opener(req, timeout=30) as r:
-        data = json.loads(r.read())
+    data = request_json(req, "gemini", env=env, opener=_opener)
     return data['candidates'][0]['content']['parts'][0]['text'].strip()
 
 
 def transcribe_audio(wav_bytes, recognizer=None, sr_module=None, env=None,
-                     gemini_fn=None, google_fn=None):
-    """Transcription order: Gemini (if key) -> Google free recognizer."""
+                     gemini_fn=None, google_fn=None, *, backend="local",
+                     allow_cloud=False):
+    """One explicit backend; never retry speech with another provider."""
     env = os.environ if env is None else env
-    normalized = normalize_wav_bytes(wav_bytes)
-    if env.get('GEMINI_API_KEY'):
-        try:
-            text = (gemini_fn or transcribe_gemini)(normalized, env=env)
-            if text:
-                return text
-        except Exception as exc:
-            print(f'Gemini transcription failed ({exc}); trying fallback.')
-    if google_fn is not None:
-        return google_fn(normalized)
-    if recognizer is None or sr_module is None:
+    if backend not in {"local", "gemini", "google"}:
+        raise ValueError("Unknown transcription backend")
+    if backend!="local" and (offline(env) or not allow_cloud):
         return None
+    if len(wav_bytes)>4*1024*1024:
+        return None
+    normalized = normalize_wav_bytes(wav_bytes)
+    if backend=="gemini":
+        if not env.get("GEMINI_API_KEY"): return None
+        try:
+            if gemini_fn: return gemini_fn(normalized, env=env)
+            return transcribe_gemini(normalized, env=env, allow_cloud=True)
+        except Exception:
+            return None
+    if backend=="google":
+        # Legacy recognizer transport is not enabled until HTTPS/redirect behavior is verified.
+        return None
+    if recognizer is None or sr_module is None: return None
     frames, rate, width = _wav_params(normalized)
     audio = sr_module.AudioData(frames, rate, width)
     lang = get_language(env)
-    langs = [lang] if lang != 'auto' else ['en-US', 'ur-PK', 'ar-SA']
-    last = None
-    for code in langs:
-        try:
-            return recognizer.recognize_google(audio, language=code)
-        except Exception as exc:
-            last = exc
-    raise last
+    if backend=="local":
+        return recognizer.recognize_sphinx(audio, language="en-US" if lang=="auto" else lang)
+    return None
 
 
-def listen(timeout=8, phrase_time_limit=10):
-    """Listen once and return recognized text, or None.
-
-    Sensitive settings + gain normalization for quiet mics; Gemini
-    transcription when GEMINI_API_KEY is set, else Google free recognizer.
-    """
+def listen(timeout=8, phrase_time_limit=10, *, backend="local", allow_cloud=False):
+    """Record one activated command; callers must provide activation/consent."""
+    if backend == "google": return None
+    if backend != "local" and (offline() or not allow_cloud):
+        return None
     try:
         import speech_recognition as sr  # type: ignore
     except Exception:
         print(INSTALL_HINT)
         return None
+    if backend=="local":
+        try: import pocketsphinx
+        except ImportError:
+            print("Local speech needs PocketSphinx and language models; typing still works.")
+            return None
     recognizer = configure_recognizer(sr.Recognizer())
     try:
         with sr.Microphone() as source:
@@ -253,74 +250,64 @@ def listen(timeout=8, phrase_time_limit=10):
             audio = recognizer.listen(source, timeout=timeout,
                                       phrase_time_limit=phrase_time_limit)
     except Exception as exc:
-        print(f'Could not listen ({exc}). Check microphone permission/device.')
+        print('Could not listen. Check microphone permission/device.')
         return None
     try:
-        text = transcribe_audio(audio.get_wav_data(), recognizer=recognizer, sr_module=sr)
+        text = transcribe_audio(audio.get_wav_data(), recognizer=recognizer, sr_module=sr,
+                                backend=backend, allow_cloud=allow_cloud)
     except Exception:
         print('Sorry, I did not catch that. Please speak closer to the microphone.')
         return None
     if text:
-        print(f'Heard: {text}')
+        print('Speech recognized.')
         return text
     print('Sorry, I did not catch that.')
     return None
 
 
 def _is_risky(command):
-    first = command.strip().lower().split(" ", 1)[0] if command.strip() else ""
-    return first in _RISKY_VERBS
+    return any(re.search(r"\b"+re.escape(verb)+r"\b", command, re.I) for verb in _RISKY_VERBS)
 
 
 def voice_loop(assistant, listen_fn=None, speak_fn=None, confirm_fn=None,
-               max_turns=None, require_wake_word=False):
-    """Voice loop: listen -> wake word -> handle -> speak.
-
-    Approval-required commands always ask for explicit confirmation;
-    they are never auto-approved. Returns commands handled.
-    listen_fn/speak_fn/confirm_fn are injectable for testing.
+               max_turns=None, require_wake_word=True, *,
+               backend="local", allow_cloud=False, activate_fn=None):
+    """Push-to-talk by default. Each recording follows an explicit activation.
+    Voice approvals are disabled; privileged operations are not voice actions.
+    Injected listen/activation functions are for trusted host integrations/tests.
     """
-    listen_fn = listen_fn or listen
     speak_fn = speak_fn or speak
-
-    def confirm(action):
-        speak_fn(f"This needs your approval: {action}. Say yes to confirm.")
-        if confirm_fn is not None:
-            answer = confirm_fn(action)
-        else:
-            answer = listen_fn()
-            if answer is None:
-                try:
-                    answer = input(f"Approve '{action}'? [yes/no] ")
-                except (EOFError, KeyboardInterrupt):
-                    answer = ""
-        return bool(answer) and str(answer).strip().lower() in _YES
-
-    handled = 0
-    speak_fn("OMNI voice control ready. Say 'Omni' followed by your command.")
-    while max_turns is None or handled < max_turns:
+    if getattr(getattr(assistant,"provider",None),"name",None)=="local": allow_cloud=False
+    if listen_fn is None:
+        if backend != "local" and (offline() or not allow_cloud):
+            print("Cloud speech blocked. Select local speech or explicitly opt in.")
+            return 0
+        def default_activate():
+            try:
+                return input("Press Enter to record one command; q to stop: ").strip()== ""
+            except (EOFError, KeyboardInterrupt):
+                return False
+        activate_fn = activate_fn or default_activate
+        listen_fn = lambda: listen(backend=backend, allow_cloud=allow_cloud)
+    else:
+        activate_fn = activate_fn or (lambda: True)
+    handled = attempts = 0
+    speak_fn("OMNI voice ready. Activate recording and say Omni followed by a command.")
+    while max_turns is None or attempts < max_turns:
         try:
+            if not activate_fn(): break
+            attempts += 1
             heard = listen_fn()
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, EOFError):
             break
-        if not heard:
-            if max_turns is not None:
-                handled += 1
-            continue
-        if require_wake_word and not is_wake_word(heard):
-            continue
+        if not heard or (require_wake_word and not is_wake_word(heard)): continue
         command = strip_wake_word(heard)
-        if not command:
-            speak_fn("Yes? What would you like me to do?")
-            continue
+        if not command: continue
         if command.lower() in ("quit", "exit", "stop listening", "goodbye"):
-            speak_fn("Goodbye.")
-            break
-        if _is_risky(command) and not confirm(command):
-            speak_fn("Cancelled. Nothing was executed.")
-            handled += 1
-            continue
-        reply = assistant.handle(command)
-        speak_fn(reply)
+            speak_fn("Goodbye."); break
+        if _is_risky(command):
+            speak_fn("Cancelled. Sensitive operations require a separate typed review.")
+            handled += 1; continue
+        speak_fn(assistant.handle(command))
         handled += 1
     return handled

@@ -4,6 +4,7 @@ Planning/notes only. No anti-cheat evasion, no bypassing game rules,
 and no spending without explicit user approval. Stdlib only.
 """
 from __future__ import annotations
+from omni.storage import read_json, write_json
 
 import json
 import os
@@ -150,7 +151,7 @@ class GameAssistant:
     # -- persistence -------------------------------------------------
     def load(self) -> dict:
         if self.path.exists():
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            raw = read_json(self.path)
             if isinstance(raw, dict):
                 for key in self._data:
                     if isinstance(raw.get(key), list):
@@ -158,10 +159,7 @@ class GameAssistant:
         return self._copy()
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        tmp.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
-        os.replace(tmp, self.path)
+        write_json(self.path, self._data)
 
     def _copy(self) -> dict:
         return json.loads(json.dumps(self._data))
