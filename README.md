@@ -98,15 +98,18 @@ pip install -r requirements-voice.txt   # SpeechRecognition + PyAudio
 - **Transcription:** if `GEMINI_API_KEY` is set in your environment, OMNI transcribes speech with Gemini (`gemini-flash-latest`) for better accuracy; otherwise it uses the free Google recognizer on the amplified audio. The key is read from the environment only — never commit it.
 - **Honest status:** the core voice loop (wake word → command → spoken reply) is done and tested. Always-listening streaming voice core exists with fallback; live Gemini Live mic/playback testing is pending.
 
-## Executables
+## Download executables
 
-| Platform | Package | Notes |
+**[⬇ Download OMNI v0.1.0 executables](https://github.com/jamal-omni/OMNI/releases/tag/v0.1.0)**
+
+| Platform | Download | Notes |
 |---|---|---|
-| Windows | `dist/OMNI-Windows.zip` | Ready-to-run app + `OMNI.bat` launcher. For a signed `.exe`, run `build_windows.ps1` on Windows (PyInstaller). |
-| macOS | `dist/OMNI-macOS.zip` | App + launcher. For a `.app`, run `build_macos.sh` on a Mac. |
-| Linux | `dist/OMNI-linux.pyz` | Self-contained zipapp: `python3 OMNI-linux.pyz --help`. `build_linux.sh` builds a native binary with PyInstaller. |
-| iOS | `ios/` | SwiftUI starter project — must be built/signed in Xcode on a Mac (Apple requirement). |
-| Android | `android/` | Kotlin starter source — build with Android Studio / Gradle. |
+| Windows | `OMNI-Windows.exe` | Executable built/tested on Windows (voice + Gemini wiring). Set `GEMINI_API_KEY` / `XAI_API_KEY` in your environment for cloud brains. |
+| Windows (source pkg) | `OMNI-Windows.zip` | App + `OMNI.bat` launcher + build script. |
+| Linux | `OMNI-Linux.pyz` | Self-contained zipapp, tested: `./OMNI-Linux.pyz --version`. |
+| macOS | `OMNI-macOS.zip` | Launcher + build script; build `.app` on a Mac. |
+| iOS | `ios/` in repo | SwiftUI companion source — build/sign in Xcode on a Mac. |
+| Android | `android/` in repo | Kotlin companion source — build in Android Studio. |
 
 ## Grok (social & finance specialist)
 OMNI routes social/trend and finance/market/stock questions to Grok; everything else goes to Gemini.
