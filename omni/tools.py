@@ -10,12 +10,12 @@ class Registry:
     def __init__(self): self.tools={}
     def register(self,name,fn,description=""):
         self.tools[name]=Tool(name,fn,description); return fn
-    def run(self,name,approve=None,**kw):
-        t=self.tools.get(name)
-        if not t: return f"Unknown tool: {name}"
-        if not gate(name,approve):
-            return (f"Blocked: '{name}' is not allowed." if t.risk is Risk.BLOCKED
-                    else f"Approval required for '{name}'. Not executed.")
+    def run(self,tool_name,approve=None,**kw):
+        t=self.tools.get(tool_name)
+        if not t: return f"Unknown tool: {tool_name}"
+        if not gate(tool_name,approve):
+            return (f"Blocked: '{tool_name}' is not allowed." if t.risk is Risk.BLOCKED
+                    else f"Approval required for '{tool_name}'. Not executed.")
         return t.fn(**kw)
     def list(self): return [(t.name,t.risk.value,t.description) for t in self.tools.values()]
 def _time(): return datetime.datetime.now().strftime("%A %Y-%m-%d %H:%M:%S")

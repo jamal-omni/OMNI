@@ -3,3 +3,5 @@ SpeechRecognition==3.19.0
 PyAudio==0.2.14
 # Optional offline speech backend (requires language models):
 # pocketsphinx
+# For offline voice only, use a compatible patched wheel: pocketsphinx>=5.1.1
+# The Windows x64 CPython 3.11 release lock pins a verified compatible wheel.

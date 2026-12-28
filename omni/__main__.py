@@ -8,9 +8,11 @@ def main(argv=None):
     p.add_argument("--provider",choices=["local","gemini","grok","openai"],default=None,help="Brain provider (default: OMNI_PROVIDER env or local)")
     p.add_argument("--allow-cloud",action="store_true",help="Consent to send text to the selected cloud brain for this invocation")
     p.add_argument("--stt",choices=["local","gemini"],default="local",help="Speech recognition backend; cloud requires --allow-cloud and a separate explicit selection")
+    p.add_argument("--self-test",action="store_true",help="Check bundled offline recognition using synthetic silence; no microphone")
     p.add_argument("--voice",action="store_true",help="Voice control mode (microphone + spoken replies)")
     p.add_argument("command",nargs="*",help="Command to run once, e.g. omni time / omni open notepad / omni voice / omni say hello")
     a=p.parse_args(argv)
+    if a.self_test: return voice.native_self_test()
     omni=Omni(provider=a.provider,allow_cloud=a.allow_cloud)
     if a.allow_cloud and omni.provider.name!="local": print(f"Cloud text destination: {omni.provider.name}; avoid sensitive information.",file=sys.stderr)
     if a.voice or a.command==["voice"]:

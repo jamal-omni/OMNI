@@ -40,7 +40,10 @@ def stage(dest):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--format",choices=["zipapp","native"],default="zipapp")
+    parser.add_argument("--bundle-voice",action="store_true",help="Bundle the audited Windows x64 voice dependencies")
     args=parser.parse_args()
+    if args.bundle_voice and (args.format!="native" or os.name!="nt" or sys.version_info[:2]!=(3,11)):
+        parser.error("--bundle-voice requires a Windows native build on CPython 3.11")
     dist=ROOT/"dist"
     if dist.is_symlink(): raise ValueError("Unsafe output directory")
     dist.mkdir(exist_ok=True)
@@ -64,7 +67,12 @@ def main():
                 actual={i.filename for i in archive.infolist() if not i.is_dir()}
                 if actual!=expected or artifact.stat().st_size>MAX_SOURCE: raise ValueError("Unexpected archive manifest or size")
         else:
-            subprocess.run([sys.executable,"-m","PyInstaller","--onefile","--console",
+            extras=[]
+            if args.bundle_voice:
+                extras=["--collect-data","speech_recognition","--collect-data","pocketsphinx",
+                        "--copy-metadata","pocketsphinx","--copy-metadata","SpeechRecognition",
+                        "--copy-metadata","PyAudio","--hidden-import","pyaudio"]
+            subprocess.run([sys.executable,"-m","PyInstaller","--onefile","--console","--noupx",*extras,
                             "--name","OMNI","--distpath",str(temp/"built"),
                             "--workpath",str(temp/"work"),"--specpath",str(temp),
                             str(source/"omni_main.py")],cwd=source,check=True)
@@ -91,6 +99,9 @@ def main():
             (["social",str(temp/"metrics.json")],None),
             (["stream"],"live transport disabled"),
         )
+        smoke+=((["--provider","gemini","--allow-cloud","private test"],"local"),(["open","notepad & harmless"],"not in"))
+        env.update(GEMINI_API_KEY="fake-offline-test-key", XAI_API_KEY="fake-offline-test-key", OPENAI_API_KEY="fake-offline-test-key")
+        if args.bundle_voice: smoke+=((["--self-test"],"PASS: bundled offline recognition"),)
         for command, expected in smoke:
             result=subprocess.run([*launch,*command],check=True,timeout=120,env=env,cwd=temp,capture_output=True,text=True)
             if expected and expected not in result.stdout:

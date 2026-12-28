@@ -223,8 +223,54 @@ def transcribe_audio(wav_bytes, recognizer=None, sr_module=None, env=None,
     audio = sr_module.AudioData(frames, rate, width)
     lang = get_language(env)
     if backend=="local":
-        return recognizer.recognize_sphinx(audio, language="en-US" if lang=="auto" else lang)
+        if not safe_sphinx(): raise RuntimeError("Patched local recognizer required")
+        locale="en-US" if lang=="auto" else lang
+        if not re.fullmatch(r"[a-z]{2,3}-[A-Z]{2}",locale): raise ValueError("Invalid language")
+        return recognizer.recognize_sphinx(audio, language=locale)
     return None
+
+
+def safe_sphinx():
+    """Reject known vulnerable PocketSphinx releases and ambient model overrides."""
+    from importlib.metadata import version
+    try:
+        packaged=version("pocketsphinx")
+        match=re.fullmatch(r"(\d+)\.(\d+)\.(\d+)",packaged)
+        if not match or tuple(map(int,match.groups())) < (5,1,1):
+            return False
+        if os.environ.get("POCKETSPHINX_PATH"):
+            return False
+        import pocketsphinx
+        return True
+    except Exception:
+        return False
+
+
+def native_self_test():
+    """Verify bundled speech imports and decode synthetic silence without the mic."""
+    try:
+        import speech_recognition as sr
+        import pyaudio
+        if not safe_sphinx():
+            raise RuntimeError("Patched local recognizer unavailable")
+        from importlib.metadata import version
+        rec=sr.Recognizer()
+        with io.BytesIO() as out:
+            with wave.open(out,"wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+                w.writeframes(b"\0"*64000)
+            raw=out.getvalue()
+        try:
+            transcribe_audio(raw, recognizer=rec, sr_module=sr,
+                             env={"OMNI_LANGUAGE":"en-US","OMNI_OFFLINE":"1"})
+        except sr.UnknownValueError:
+            pass  # silence is intentionally not intelligible speech
+        print("PASS: bundled offline recognition, silence fixture; microphone not activated")
+        print("PocketSphinx",version("pocketsphinx"),"SpeechRecognition",version("SpeechRecognition"),"PyAudio",version("PyAudio"))
+        return 0
+    except Exception as exc:
+        print("FAIL: bundled voice self-test:",type(exc).__name__)
+        return 1
 
 
 def listen(timeout=8, phrase_time_limit=10, *, backend="local", allow_cloud=False):
@@ -237,11 +283,9 @@ def listen(timeout=8, phrase_time_limit=10, *, backend="local", allow_cloud=Fals
     except Exception:
         print(INSTALL_HINT)
         return None
-    if backend=="local":
-        try: import pocketsphinx
-        except ImportError:
-            print("Local speech needs PocketSphinx and language models; typing still works.")
-            return None
+    if backend=="local" and not safe_sphinx():
+        print("Local speech needs PocketSphinx 5.1.1+ and trusted bundled language models; typing still works.")
+        return None
     recognizer = configure_recognizer(sr.Recognizer())
     try:
         with sr.Microphone() as source:
