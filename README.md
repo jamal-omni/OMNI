@@ -35,7 +35,7 @@ Voice/Text ──► Instant local commands ──► Tools (security-gated)
 
 - Pure Python 3.10+ standard library core — no installs needed to run.
 - Provider abstraction: swap brains with one environment variable.
-- Voice control (`omni/voice.py`): wake word "Omni", spoken replies via the built-in OS voice, optional microphone input. Streaming Gemini Live / Grok Voice engines are a later upgrade.
+- Voice control (`omni/voice.py`): wake word "Omni", spoken replies via the built-in OS voice, optional microphone input. Streaming Gemini Live core is in `omni/modules/streaming_voice.py` (partial, see Modules).
 
 ## Installation
 
@@ -96,7 +96,7 @@ pip install -r requirements-voice.txt   # SpeechRecognition + PyAudio
 - **Improved listening:** sensitive mic settings (low energy threshold, ambient-noise adjustment, longer listen window) plus automatic gain normalization, so quiet laptop microphones are heard better. 8 kHz Bluetooth headset audio is upsampled safely.
 - **Multilingual voice:** speak in Urdu, Arabic, English, or other world languages. Gemini transcription auto-detects the language and transcribes in the original (no translation); OMNI replies in the same language. Set `OMNI_LANGUAGE` (e.g. `ur-PK`, `ar-SA`, `en-US`; default `auto`) to pin the free-recognizer fallback language — in auto mode it tries English, Urdu, then Arabic. Spoken replies pick a matching installed Windows voice when available, otherwise the default voice (install extra voices in Windows Settings for Urdu/Arabic speech). Wake word stays "Omni".
 - **Transcription:** if `GEMINI_API_KEY` is set in your environment, OMNI transcribes speech with Gemini (`gemini-flash-latest`) for better accuracy; otherwise it uses the free Google recognizer on the amplified audio. The key is read from the environment only — never commit it.
-- **Honest status:** the core voice loop (wake word → command → spoken reply) is done and tested. Always-listening streaming voice (Gemini Live) is still on the roadmap.
+- **Honest status:** the core voice loop (wake word → command → spoken reply) is done and tested. Always-listening streaming voice core exists with fallback; live Gemini Live mic/playback testing is pending.
 
 ## Executables
 
@@ -115,18 +115,28 @@ then set `XAI_API_KEY` in your environment — never commit the key. Optional `O
 tested online 2026-12-28). Try: `omni social "trending topics for a cartoon channel"` or `omni finance "global signals affecting markets today"`.
 Analysis only — no guaranteed predictions, no auto-trading; trades/purchases always need your explicit approval.
 
+
+## Modules
+
+- **Email + routines** (`omni/modules/email_routines.py`): parse .eml/text, triage (urgent/action/info/newsletter), extractive summary + action items, draft replies. Sending is blocked unless you explicitly approve **and** SMTP config is supplied. Routines: named schedules (`daily 08:00`, `weekdays 09:00`, `every 2 hours`...) stored locally; OMNI reports what is due. CLI: `omni email triage mail.eml`, `omni routine list|due|add ...`.
+- **Social analytics** (`omni/modules/social_analytics.py`): import channel metrics from CSV/JSON, engagement rate, growth %, best-post ranking, and a Grok optimization prompt built from your real numbers. CLI: `omni social metrics.csv`.
+- **Finance watchlist** (`omni/modules/finance_watchlist.py`): local watchlist + alert rules (above/below/% change), alert checking against prices you supply, position risk notes, Grok global-signal prompt. Analysis only — no guaranteed predictions, no auto-trading, not financial advice. CLI: `omni finance add AAPL`, `omni finance check AAPL=210`.
+- **Game assistant** (`omni/modules/game_assistant.py`): timers, reward planner (ranks tasks by reward-per-minute and fits your available time), session/learning notes. Screen understanding is approval-gated and not wired to capture yet. No anti-cheat evasion, no spending without your approval. CLI: `omni game timer upgrade 30`, `omni game plan 45`.
+- **Streaming voice** (`omni/modules/streaming_voice.py`): Gemini Live websocket client core (setup/framing) + always-listening wake-word loop, with graceful fallback to the standard voice loop. Partial: needs `GEMINI_API_KEY` + `pip install websockets`, mic capture/playback wiring and live testing still pending. CLI: `omni stream` reports readiness.
+- **Mobile companions** (`android/`, `ios/`): dark/cyan OMNI starters with chat, push-to-talk voice, and your own Gemini key stored in secure device storage (Android KeyStore / iOS Keychain). Starter source only — build in Android Studio / Xcode; not store-signed or device-tested yet.
+
 ## Roadmap
 
 - [x] Core assistant, security gates, provider abstraction, activity log
 - [x] Gemini brain wiring (`gemini-flash-latest`, tested online 2026-12-28)
 - [x] Voice control core: wake word "Omni", spoken replies (built-in OS voice), optional mic input, approval gate in voice mode
-- [ ] Real-time streaming voice (Gemini Live), always-listening wake word
-- [ ] Email + routines module
+- [~] Real-time streaming voice core (Gemini Live client + always-listening wake-word loop, fallback to standard voice; live mic/playback testing pending)
+- [x] Email + routines module (triage/summary/drafts, approval-gated sending, routine schedules)
 - [x] Grok social/finance specialist routing (grok-4.3, tested online 2026-12-28)
-- [ ] Social analytics module
-- [ ] Finance watchlist + global-signal alerts
-- [ ] Game assistant module: screen understanding, timers, reward planner
-- [ ] Android + iOS companion apps
+- [x] Social analytics module (CSV/JSON metrics, engagement/growth, Grok prompt)
+- [x] Finance watchlist + alert rules + Grok global-signal prompt (analysis only)
+- [x] Game assistant module: timers, reward planner, session notes (screen understanding approval-gated stub)
+- [~] Android + iOS companion starters (chat + push-to-talk voice + secure key storage; device build/testing pending)
 
 ## License
 

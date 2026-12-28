@@ -3,6 +3,9 @@ import SwiftUI
 @main
 struct OMNIApp: App {
     var body: some Scene {
-        WindowGroup { ContentView() }
+        WindowGroup {
+            ContentView()
+                .preferredColorScheme(.dark) // OMNI dark/cyan branding
+        }
     }
 }

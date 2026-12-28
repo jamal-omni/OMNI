@@ -16,6 +16,9 @@ def main(argv=None):
         text=" ".join(a.command[1:]) or "OMNI voice test. I am online."
         voice.speak(text); return 0
     if a.command:
+        from .modules.cli import run_module_command
+        rc = run_module_command(a.command)
+        if rc is not None: return rc
         print(omni.handle(" ".join(a.command))); return 0
     print(f"OMNI {__version__} - type a command, 'tools' to list tools, 'quit' to exit.")
     while True:
