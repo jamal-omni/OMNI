@@ -35,7 +35,7 @@ Voice/Text ──► Instant local commands ──► Tools (security-gated)
 
 - Pure Python 3.10+ standard library core — no installs needed to run.
 - Provider abstraction: swap brains with one environment variable.
-- Optional voice hooks (`omni/voice.py`) for Gemini Live / Grok Voice / OpenAI Realtime / local engines.
+- Voice control (`omni/voice.py`): wake word "Omni", spoken replies via the built-in OS voice, optional microphone input. Streaming Gemini Live / Grok Voice engines are a later upgrade.
 
 ## Installation
 
@@ -75,6 +75,26 @@ python3 -m omni            # interactive mode
 python3 -m omni --provider grok "summarize today's market mood"
 ```
 
+## Voice control
+
+```bash
+python3 -m omni say "Hello, I am OMNI"   # test spoken output
+python3 -m omni --voice                  # voice mode (or: python3 -m omni voice)
+```
+
+Then say e.g. **"Omni, what time is it"**, **"Omni, open notepad"**, **"Omni, goodbye"** to stop.
+
+- **Spoken replies** use the voice already built into your OS — Windows SAPI, macOS `say`, Linux espeak/spd-say. Nothing to install.
+- **Microphone input** needs the optional packages (core stays stdlib-only):
+
+```bash
+pip install -r requirements-voice.txt   # SpeechRecognition + PyAudio
+```
+
+  On Windows this installs from wheels; on macOS you may first need `brew install portaudio`, on Linux `sudo apt install portaudio19-dev`. Allow microphone permission for your terminal/Python when the OS asks. Without these packages OMNI prints a clear install hint instead of failing.
+- **Security:** risky voice commands (delete, send, spend, trade, purchase...) always ask for your explicit "yes" confirmation first — voice never auto-approves them.
+- **Honest status:** the core voice loop (wake word → command → spoken reply) is done and tested. Always-listening streaming voice (Gemini Live) is still on the roadmap.
+
 ## Executables
 
 | Platform | Package | Notes |
@@ -89,7 +109,8 @@ python3 -m omni --provider grok "summarize today's market mood"
 
 - [x] Core assistant, security gates, provider abstraction, activity log
 - [x] Gemini brain wiring (`gemini-flash-latest`, tested online 2026-12-28)
-- [ ] Real-time voice (Gemini Live) + wake word
+- [x] Voice control core: wake word "Omni", spoken replies (built-in OS voice), optional mic input, approval gate in voice mode
+- [ ] Real-time streaming voice (Gemini Live), always-listening wake word
 - [ ] Email + routines module
 - [ ] Social analytics module
 - [ ] Finance watchlist + global-signal alerts

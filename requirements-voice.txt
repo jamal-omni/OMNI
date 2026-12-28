@@ -1,0 +1,8 @@
+# Optional voice-input dependencies. OMNI core stays pure stdlib;
+# speech output uses the built-in OS voice (Windows SAPI / macOS say /
+# Linux espeak) and needs none of these.
+# Install only if you want microphone input:  pip install -r requirements-voice.txt
+SpeechRecognition>=3.10
+PyAudio>=0.2.14
+# Optional alternative TTS engine (not required):
+# pyttsx3>=2.90
