@@ -59,3 +59,51 @@ class TestVoiceLoop(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+import array, io, wave
+from omni.voice import configure_recognizer, normalize_wav_bytes, transcribe_audio
+
+def make_wav(samples, rate=44100):
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+        w.writeframes(array.array('h', samples).tobytes())
+    return buf.getvalue()
+
+def wav_peak_rate(data):
+    with wave.open(io.BytesIO(data), 'rb') as w:
+        rate = w.getframerate(); frames = w.readframes(w.getnframes())
+    s = array.array('h'); s.frombytes(frames)
+    return max(abs(x) for x in s), rate
+
+class TestImprovedListening(unittest.TestCase):
+    def test_gain_normalization_quiet(self):
+        peak, _ = wav_peak_rate(normalize_wav_bytes(make_wav([100, -500, 9000, 200]*50)))
+        self.assertGreater(peak, 20000); self.assertLessEqual(peak, 28000)
+    def test_gain_capped(self):
+        peak, _ = wav_peak_rate(normalize_wav_bytes(make_wav([10, -20]*100)))
+        self.assertLessEqual(peak, 240)  # max_gain 12x
+    def test_8khz_headset_upsampled(self):
+        peak, rate = wav_peak_rate(normalize_wav_bytes(make_wav([500, -500]*400, rate=8000)))
+        self.assertEqual(rate, 16000); self.assertGreater(peak, 500)
+    def test_threshold_config(self):
+        class R: pass
+        r = configure_recognizer(R())
+        self.assertEqual(r.energy_threshold, 150)
+        self.assertTrue(r.dynamic_energy_threshold)
+    def test_gemini_first_when_key(self):
+        calls = []
+        text = transcribe_audio(make_wav([100]*100), env={'GEMINI_API_KEY': 'x'},
+            gemini_fn=lambda wav, env=None: calls.append('gemini') or 'omni time',
+            google_fn=lambda wav: calls.append('google') or 'wrong')
+        self.assertEqual(text, 'omni time'); self.assertEqual(calls, ['gemini'])
+    def test_google_fallback_no_key(self):
+        text = transcribe_audio(make_wav([100]*100), env={},
+            gemini_fn=lambda wav, env=None: 'wrong',
+            google_fn=lambda wav: 'omni time')
+        self.assertEqual(text, 'omni time')
+    def test_gemini_failure_falls_back(self):
+        def boom(wav, env=None): raise RuntimeError('down')
+        text = transcribe_audio(make_wav([100]*100), env={'GEMINI_API_KEY': 'x'},
+            gemini_fn=boom, google_fn=lambda wav: 'fallback ok')
+        self.assertEqual(text, 'fallback ok')

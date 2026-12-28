@@ -11,8 +11,14 @@ Stdlib-first and lightweight:
 No shell injection: speech text is passed as list arguments or via an
 environment variable, never interpolated into a shell command.
 """
+import array
+import base64
+import io
+import json
 import os
 import re
+import urllib.request
+import wave
 import shutil
 import subprocess
 import sys
@@ -99,31 +105,131 @@ def speak(text, _runner=None):
     return ok
 
 
-def listen(timeout=8, phrase_time_limit=15):
+# --- Improved listening: sensitivity, gain, transcription ---
+
+def configure_recognizer(recognizer):
+    """Tune recognizer for quiet microphones (low RMS laptop mics)."""
+    recognizer.energy_threshold = 150
+    recognizer.dynamic_energy_threshold = True
+    recognizer.pause_threshold = 0.8
+    recognizer.phrase_threshold = 0.3
+    recognizer.non_speaking_duration = 0.5
+    return recognizer
+
+
+def normalize_wav_bytes(wav_bytes, target_peak=28000, max_gain=12.0):
+    """Amplify quiet 16-bit WAV toward target_peak; upsample <16kHz to 16kHz.
+
+    Handles 8 kHz Bluetooth headset audio gracefully instead of crashing.
+    Returns WAV bytes (original on any parse problem).
+    """
+    try:
+        with wave.open(io.BytesIO(wav_bytes), 'rb') as w:
+            channels, width, rate = w.getnchannels(), w.getsampwidth(), w.getframerate()
+            frames = w.readframes(w.getnframes())
+        if width != 2 or not frames:
+            return wav_bytes
+        samples = array.array('h'); samples.frombytes(frames)
+        if channels > 1:  # downmix to mono
+            samples = array.array('h', [int(sum(samples[i:i+channels])/channels)
+                                        for i in range(0, len(samples)-channels+1, channels)])
+            channels = 1
+        if rate < 16000 and rate > 0:  # linear upsample (e.g. 8kHz headset)
+            ratio = 16000 / rate; out = array.array('h')
+            for i in range(int(len(samples)*ratio)):
+                pos = i / ratio; lo = int(pos); hi = min(lo+1, len(samples)-1)
+                out.append(int(samples[lo] + (samples[hi]-samples[lo])*(pos-lo)))
+            samples, rate = out, 16000
+        peak = max((abs(s) for s in samples), default=0)
+        if 0 < peak < target_peak:
+            gain = min(target_peak / peak, max_gain)
+            samples = array.array('h', [max(-32767, min(32767, int(s*gain))) for s in samples])
+        buf = io.BytesIO()
+        with wave.open(buf, 'wb') as w:
+            w.setnchannels(channels); w.setsampwidth(2); w.setframerate(rate)
+            w.writeframes(samples.tobytes())
+        return buf.getvalue()
+    except Exception:
+        return wav_bytes
+
+
+def _wav_params(wav_bytes):
+    with wave.open(io.BytesIO(wav_bytes), 'rb') as w:
+        return w.readframes(w.getnframes()), w.getframerate(), w.getsampwidth()
+
+
+def transcribe_gemini(wav_bytes, env=None, _opener=None):
+    """Transcribe WAV with Gemini; key only from GEMINI_API_KEY env."""
+    env = os.environ if env is None else env
+    key = env.get('GEMINI_API_KEY', '')
+    if not key:
+        return None
+    model = env.get('OMNI_GEMINI_MODEL', 'gemini-flash-latest')
+    body = json.dumps({'contents': [{'parts': [
+        {'text': 'Transcribe this audio exactly. Reply with only the transcript.'},
+        {'inline_data': {'mime_type': 'audio/wav',
+                         'data': base64.b64encode(wav_bytes).decode()}}]}]}).encode()
+    req = urllib.request.Request(
+        f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+        data=body, headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+    opener = _opener or urllib.request.urlopen
+    with opener(req, timeout=30) as r:
+        data = json.loads(r.read())
+    return data['candidates'][0]['content']['parts'][0]['text'].strip()
+
+
+def transcribe_audio(wav_bytes, recognizer=None, sr_module=None, env=None,
+                     gemini_fn=None, google_fn=None):
+    """Transcription order: Gemini (if key) -> Google free recognizer."""
+    env = os.environ if env is None else env
+    normalized = normalize_wav_bytes(wav_bytes)
+    if env.get('GEMINI_API_KEY'):
+        try:
+            text = (gemini_fn or transcribe_gemini)(normalized, env=env)
+            if text:
+                return text
+        except Exception as exc:
+            print(f'Gemini transcription failed ({exc}); trying fallback.')
+    if google_fn is not None:
+        return google_fn(normalized)
+    if recognizer is None or sr_module is None:
+        return None
+    frames, rate, width = _wav_params(normalized)
+    audio = sr_module.AudioData(frames, rate, width)
+    return recognizer.recognize_google(audio)
+
+
+def listen(timeout=8, phrase_time_limit=10):
     """Listen once and return recognized text, or None.
 
-    Needs optional SpeechRecognition + PyAudio and a microphone.
-    Returns None (with a printed hint) when unavailable or nothing heard.
+    Sensitive settings + gain normalization for quiet mics; Gemini
+    transcription when GEMINI_API_KEY is set, else Google free recognizer.
     """
     try:
         import speech_recognition as sr  # type: ignore
     except Exception:
         print(INSTALL_HINT)
         return None
-    recognizer = sr.Recognizer()
+    recognizer = configure_recognizer(sr.Recognizer())
     try:
         with sr.Microphone() as source:
+            print('Listening...')
             recognizer.adjust_for_ambient_noise(source, duration=0.5)
             audio = recognizer.listen(source, timeout=timeout,
                                       phrase_time_limit=phrase_time_limit)
     except Exception as exc:
-        print(f"Could not listen ({exc}). Check microphone permission.")
+        print(f'Could not listen ({exc}). Check microphone permission/device.')
         return None
     try:
-        return recognizer.recognize_google(audio)
+        text = transcribe_audio(audio.get_wav_data(), recognizer=recognizer, sr_module=sr)
     except Exception:
-        print("Sorry, I did not catch that.")
+        print('Sorry, I did not catch that. Please speak closer to the microphone.')
         return None
+    if text:
+        print(f'Heard: {text}')
+        return text
+    print('Sorry, I did not catch that.')
+    return None
 
 
 def _is_risky(command):

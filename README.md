@@ -93,6 +93,8 @@ pip install -r requirements-voice.txt   # SpeechRecognition + PyAudio
 
   On Windows this installs from wheels; on macOS you may first need `brew install portaudio`, on Linux `sudo apt install portaudio19-dev`. Allow microphone permission for your terminal/Python when the OS asks. Without these packages OMNI prints a clear install hint instead of failing.
 - **Security:** risky voice commands (delete, send, spend, trade, purchase...) always ask for your explicit "yes" confirmation first — voice never auto-approves them.
+- **Improved listening:** sensitive mic settings (low energy threshold, ambient-noise adjustment, longer listen window) plus automatic gain normalization, so quiet laptop microphones are heard better. 8 kHz Bluetooth headset audio is upsampled safely.
+- **Transcription:** if `GEMINI_API_KEY` is set in your environment, OMNI transcribes speech with Gemini (`gemini-flash-latest`) for better accuracy; otherwise it uses the free Google recognizer on the amplified audio. The key is read from the environment only — never commit it.
 - **Honest status:** the core voice loop (wake word → command → spoken reply) is done and tested. Always-listening streaming voice (Gemini Live) is still on the roadmap.
 
 ## Executables
