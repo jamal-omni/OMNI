@@ -42,8 +42,8 @@ def main():
     parser.add_argument("--format",choices=["zipapp","native"],default="zipapp")
     parser.add_argument("--bundle-voice",action="store_true",help="Bundle the audited Windows x64 voice dependencies")
     args=parser.parse_args()
-    if args.bundle_voice and (args.format!="native" or os.name!="nt" or sys.version_info[:2]!=(3,11)):
-        parser.error("--bundle-voice requires a Windows native build on CPython 3.11")
+    if args.bundle_voice and (args.format!="native" or os.name!="nt" or sys.version_info[:3]!=(3,13,18)):
+        parser.error("--bundle-voice requires a Windows native build on CPython 3.13.18")
     dist=ROOT/"dist"
     if dist.is_symlink(): raise ValueError("Unsafe output directory")
     dist.mkdir(exist_ok=True)
@@ -68,8 +68,12 @@ def main():
                 if actual!=expected or artifact.stat().st_size>MAX_SOURCE: raise ValueError("Unexpected archive manifest or size")
         else:
             extras=[]
+            if os.name=="nt":
+                version_file=temp/"version-info.txt"
+                version_file.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,1,1,2),prodvers=(0,1,1,2),mask=0x3f,flags=0x0,OS=0x40004,fileType=0x1,subtype=0x0,date=(0,0)),kids=[StringFileInfo([StringTable('040904B0',[StringStruct('FileDescription','OMNI desktop assistant'),StringStruct('FileVersion','0.1.1.2'),StringStruct('InternalName','OMNI'),StringStruct('OriginalFilename','OMNI.exe'),StringStruct('ProductName','OMNI'),StringStruct('ProductVersion','0.1.1-rc.2')])]),VarFileInfo([VarStruct('Translation',[1033,1200])])])",encoding="utf-8")
+                extras+=["--version-file",str(version_file)]
             if args.bundle_voice:
-                extras=["--collect-data","speech_recognition","--collect-data","pocketsphinx",
+                extras+=["--collect-data","speech_recognition","--collect-data","pocketsphinx",
                         "--copy-metadata","pocketsphinx","--copy-metadata","SpeechRecognition",
                         "--copy-metadata","PyAudio","--hidden-import","pyaudio"]
             subprocess.run([sys.executable,"-m","PyInstaller","--onefile","--console","--noupx",*extras,

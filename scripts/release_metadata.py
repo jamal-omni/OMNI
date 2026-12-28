@@ -1,5 +1,5 @@
 """Emit dependency inventory, license texts and build metadata for a Windows RC."""
-import hashlib, importlib.metadata as md, json, platform, re
+import hashlib, importlib.metadata as md, json, os, platform, re
 from pathlib import Path
 import subprocess, sys
 
@@ -42,7 +42,10 @@ def main():
           "documentDescribes":[p["SPDXID"] for p in packages],"packages":packages,
           "comment":"Build-wheel inventory; native transitive libraries and frozen Python runtime are not exhaustively enumerated."}
     (dist/"build-dependencies.spdx.json").write_text(json.dumps(sbom,indent=2),encoding="utf-8")
-    (dist/"build-metadata.json").write_text(json.dumps({"source_commit":rev,"python":sys.version,"platform":platform.platform(),
+    for lic in ("LICENSE.txt","LICENSE"):
+        candidate=Path(sys.base_prefix)/lic
+        if candidate.is_file(): (dist/"Python-LICENSE.txt").write_bytes(candidate.read_bytes()); break
+    (dist/"build-metadata.json").write_text(json.dumps({"source_commit":rev,"python":sys.version,"platform":platform.platform(),"runtime_archive_sha256":os.environ.get("OMNI_RUNTIME_SHA256","not supplied"),
         "artifact":"OMNI.exe","sha256":digest,"dependencies":len(packages),
         "limitations":"Native Windows runner tests; hardware microphone and live provider tests not run. Authenticode status in authenticode.txt."},indent=2),encoding="utf-8")
     for filename in ("LICENSE","PRIVACY.md","requirements-windows-release.lock"):
