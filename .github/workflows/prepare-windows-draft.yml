@@ -1,0 +1,58 @@
+name: Prepare Windows candidate draft release
+on:
+  push:
+    branches: ['release/prepare-v0.1.1-draft']
+permissions:
+  contents: read
+jobs:
+  prepare-draft:
+    if: github.event.created && github.repository == 'jamal-omni/OMNI'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    steps:
+      - name: Fetch and verify exact tested Windows artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 52386194454 --repo "$GITHUB_REPOSITORY" --name OMNI-Windows-x64-v0.1.1-rc.1 --dir candidate
+          python - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path("candidate")
+          expected="38dea97cd4b8ff23c44efe18b5c0d7091b3dd8106fa2f946cd1fa92c4fc4a0b8"
+          assert hashlib.sha256((p/"OMNI.exe").read_bytes()).hexdigest()==expected
+          assert json.loads((p/"build-metadata.json").read_text())["source_commit"]=="913958d45f913db53b5afc3696629f1af9d61151"
+          assert "NotSigned" in (p/"authenticode.txt").read_text(encoding="utf-8-sig")
+          print("PASS: exact tested unsigned Windows executable")
+          PY
+          gh attestation verify candidate/OMNI.exe --repo "$GITHUB_REPOSITORY"
+          (cd candidate && zip -q -r ../OMNI-Windows-x64-v0.1.1-rc.1.zip .)
+      - name: Create private draft only; no stable release publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'EOF'
+          # Windows 0.1.1 RC1 (draft, unsigned)
+          This is a testing candidate only. Do not publish or mark latest until publisher code signing and final validation are complete. No replacement of the existing release has occurred.
+          
+          Native Windows x64 build from commit 913958d45f913db53b5afc3696629f1af9d61151.
+          108 offline unit tests, 15 packaged executable smoke checks, synthetic local speech decoding and GitHub build provenance passed on the hosted Windows runner. The same hash-verified EXE also passed offline smoke checks on Windows 10. Physical microphone, live cloud integrations, native macOS/mobile builds and Authenticode publisher signing remain unverified.
+          
+          Artifact includes SHA-256 checksum, build metadata, pinned dependency inventory, licensing and privacy information. GitHub attestation establishes build provenance; it is not a Windows Authenticode signature.
+          
+          Workflow: https://github.com/jamal-omni/OMNI/actions/runs/52386194454
+          Attestation: https://github.com/jamal-omni/OMNI/attestations/88055444
+          
+          Keep the draft until the maintainer provides a trusted signing credential and accepts final release gates. Do not silently replace v0.1.0 assets.
+          EOF
+          if gh release view v0.1.1-rc.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.'
+            exit 1
+          fi
+          gh release create v0.1.1-rc.1 --repo "$GITHUB_REPOSITORY" --target 913958d45f913db53b5afc3696629f1af9d61151 --draft --prerelease --title 'OMNI v0.1.1 RC1 (unsigned testing draft)' --notes-file release-notes.md OMNI-Windows-x64-v0.1.1-rc.1.zip candidate/OMNI.exe candidate/OMNI.exe.sha256 candidate/build-metadata.json candidate/build-dependencies.spdx.json
+          gh release view v0.1.1-rc.1 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets
