@@ -1,6 +1,9 @@
 # OMNI — One Mind, Many Instruments
 
-> A secure, fast, voice-first AI assistant that runs your routines, email, social channels, market watch, games, and PC — with you approving anything risky.
+> [!WARNING]
+> **Release status:** The public v0.1.0 downloads and the current default-branch code predate the security and privacy remediation. Do not rely on them for sensitive data or production use, and avoid supplying real API keys. A signed Windows replacement has not yet been published.
+
+OMNI is an experimental, voice-first AI assistant prototype. The feature descriptions below describe the original design, not independently verified security or privacy guarantees.
 
 OMNI is built from scratch as a provider-flexible assistant core: **Google Gemini** as the main brain (real-time voice, search grounding, screen understanding), **Grok (xAI)** as a specialist for X/social trends and early market signals, OpenAI as an alternative, and instant local commands that never wait for the cloud.
 
@@ -13,7 +16,9 @@ OMNI is built from scratch as a provider-flexible assistant core: **Google Gemin
 - **Game assistant** — planning, timers, routine tasks you approve, and reward optimization. You play the skill parts; OMNI handles planning and routines. *No anti-cheat evasion, no spending without approval.*
 - **General tasks** — apps, files, browser, office work, notes, search.
 
-## Security model
+## Intended security model (historical)
+
+The following original design claims are not security guarantees for v0.1.0. See the release status warning above.
 
 - Safe actions (open app, time, system info, notes) run instantly.
 - Risky actions — **delete, send, spend, trade, purchase** — always require your approval first.
@@ -98,13 +103,15 @@ pip install -r requirements-voice.txt   # SpeechRecognition + PyAudio
 - **Transcription:** if `GEMINI_API_KEY` is set in your environment, OMNI transcribes speech with Gemini (`gemini-flash-latest`) for better accuracy; otherwise it uses the free Google recognizer on the amplified audio. The key is read from the environment only — never commit it.
 - **Honest status:** the core voice loop (wake word → command → spoken reply) is done and tested. Always-listening streaming voice core exists with fallback; live Gemini Live mic/playback testing is pending.
 
-## Download executables
+## Historical release archive
 
-**[⬇ Download OMNI v0.1.0 executables](https://github.com/jamal-omni/OMNI/releases/tag/v0.1.0)**
+**[v0.1.0 release archive and security warning](https://github.com/jamal-omni/OMNI/releases/tag/v0.1.0)**
+
+These downloads lack the security and privacy fixes. They are retained for historical reference, not recommended for current use.
 
 | Platform | Download | Notes |
 |---|---|---|
-| Windows | `OMNI-Windows.exe` | Executable built/tested on Windows (voice + Gemini wiring). Set `GEMINI_API_KEY` / `XAI_API_KEY` in your environment for cloud brains. |
+| Windows | `OMNI-Windows.exe` | Historical Windows executable; not the hardened, signed replacement. |
 | Windows (source pkg) | `OMNI-Windows.zip` | App + `OMNI.bat` launcher + build script. |
 | Linux | `OMNI-Linux.pyz` | Self-contained zipapp, tested: `./OMNI-Linux.pyz --version`. |
 | macOS | `OMNI-macOS.zip` | Launcher + build script; build `.app` on a Mac. |
