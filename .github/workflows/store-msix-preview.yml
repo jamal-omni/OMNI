@@ -1,0 +1,52 @@
+name: Windows MSIX packaging feasibility
+on:
+  push:
+    branches: ['release/store-msix-preview']
+permissions:
+  contents: read
+jobs:
+  make-msix:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Stage exact public RC3 payload and placeholder identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = Join-Path $env:RUNNER_TEMP 'rc3.zip'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/jamal-omni/OMNI/releases/download/v0.1.1-rc.3/OMNI-Windows-x64-v0.1.1-rc.3-UNSIGNED-TESTING.zip' -OutFile $bundle
+          python scripts/stage_store_msix.py --zip $bundle --stage (Join-Path $env:RUNNER_TEMP 'msix-stage')
+          if ($LASTEXITCODE -ne 0) { throw 'Staging failed' }
+      - name: Build and round-trip with Windows SDK (no signing or install)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = Get-ChildItem -LiteralPath "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Directory | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'x64\makeappx.exe' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $sdk) { throw 'Windows SDK MakeAppx tool absent' }
+          $stage = Join-Path $env:RUNNER_TEMP 'msix-stage'
+          $out = Join-Path $env:RUNNER_TEMP 'msix-proof'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $package = Join-Path $out 'OMNI-MSIX-PLACEHOLDER-UNSIGNED-NOT-FOR-INSTALL.msix'
+          & $sdk pack /d $stage /p $package
+          if ($LASTEXITCODE -ne 0) { throw 'MakeAppx pack failed' }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'msix-unpack'
+          & $sdk unpack /p $package /d $unpacked
+          if ($LASTEXITCODE -ne 0) { throw 'MakeAppx unpack failed' }
+          $exe = Join-Path $unpacked 'OMNI.exe'
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower() -ne '8bd0bfbb50bdf8d690a94b70c556aae496fda1dae5b38acc993e89f86cbe28e1') { throw 'Payload digest mismatch' }
+          $stageFiles = Get-ChildItem -LiteralPath $stage -File -Recurse
+          foreach ($file in $stageFiles) {
+            $relative = [IO.Path]::GetRelativePath($stage, $file.FullName)
+            $actual = Join-Path $unpacked $relative
+            if (!(Test-Path -LiteralPath $actual) -or (Get-FileHash -LiteralPath $actual).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) { throw "Round-trip mismatch: $relative" }
+          }
+          "Round-trip verified $($stageFiles.Count) staged files, including executable and license notices; no package signing or installation attempted." | Tee-Object -FilePath (Join-Path $out 'validation.txt')
+          Get-FileHash -LiteralPath $package -Algorithm SHA256 | Format-List | Out-File -Append -FilePath (Join-Path $out 'validation.txt')
+      - name: Preserve unsigned packaging proof (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OMNI-MSIX-feasibility-only-not-for-install
+          path: ${{ runner.temp }}/msix-proof/
+          retention-days: 7
+          if-no-files-found: error
