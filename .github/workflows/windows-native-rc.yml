@@ -1,7 +1,7 @@
 name: Windows native release candidate
 on:
   push:
-    branches: ['release/windows-v0.1.1-rc3']
+    branches: ['release/windows-v0.1.1-rc4-gui']
 permissions:
   contents: read
 jobs:
@@ -49,6 +49,60 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\dist\OMNI.exe --self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify real no-argument GUI startup on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=(Resolve-Path -LiteralPath .\dist\OMNI.exe).Path
+          $env:OMNI_OFFLINE='1'
+          $isolated=Join-Path $env:RUNNER_TEMP 'omni-gui-isolated'
+          New-Item -ItemType Directory -Path $isolated -Force | Out-Null
+          $env:HOME=$isolated; $env:USERPROFILE=$isolated
+          $launch=Start-Process -FilePath $exe -PassThru
+          try {
+            $window=$null
+            $deadline=[DateTime]::UtcNow.AddSeconds(35)
+            while ([DateTime]::UtcNow -lt $deadline) {
+              $window=Get-Process -Name OMNI -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'OMNI | Desktop testing preview' -and $_.Path -eq $exe } | Select-Object -First 1
+              if ($window) { break }
+              Start-Sleep -Milliseconds 400
+            }
+            if (-not $window) { throw 'No-argument launch did not show OMNI desktop window' }
+            Write-Host "PASS: actual no-argument EXE opened graphical desktop window (no microphone or cloud test)"
+            # Capture only the test window on the clean CI runner, not a user desktop.
+            try {
+              Add-Type -AssemblyName System.Drawing
+              Add-Type -TypeDefinition @'
+              using System;
+              using System.Runtime.InteropServices;
+              public static class OmniWindowCapture {
+                [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; }
+                [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect r);
+                [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd,IntPtr hdc,uint flags);
+              }
+          '@
+              $rect=[OmniWindowCapture+Rect]::new()
+              [void][OmniWindowCapture]::GetWindowRect($window.MainWindowHandle,[ref]$rect)
+              $bitmap=[Drawing.Bitmap]::new($rect.R-$rect.L,$rect.B-$rect.T)
+              $graphics=[Drawing.Graphics]::FromImage($bitmap); $hdc=$graphics.GetHdc()
+              $ok=[OmniWindowCapture]::PrintWindow($window.MainWindowHandle,$hdc,2)
+              $graphics.ReleaseHdc($hdc);$graphics.Dispose()
+              if ($ok) { $bitmap.Save((Join-Path (Get-Location) 'omni-gui-preview.png'),[Drawing.Imaging.ImageFormat]::Png) }
+              $bitmap.Dispose()
+            } catch { Write-Warning 'Window screenshot unavailable; launch verified separately.' }
+            if (-not $window.CloseMainWindow()) { throw 'GUI did not accept normal close' }
+            if (-not $launch.WaitForExit(15000)) { throw 'GUI did not exit normally' }
+            Write-Host 'PASS: GUI closed normally'
+          } finally {
+            if (-not $launch.HasExited) { Stop-Process -Id $launch.Id -Force -ErrorAction SilentlyContinue }
+          }
+      - name: Upload graphical preview if captured
+        if: hashFiles('omni-gui-preview.png') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OMNI-RC4-GUI-window-preview
+          path: omni-gui-preview.png
+          retention-days: 14
       - name: Record executable signature status and package inventory
         run: |
           $sig=Get-AuthenticodeSignature -LiteralPath .\dist\OMNI.exe
@@ -69,7 +123,7 @@ jobs:
       - name: Upload verified candidate (not a public stable release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: OMNI-Windows-x64-v0.1.1-rc.3
+          name: OMNI-Windows-x64-v0.1.1-rc.4
           path: publication/
           if-no-files-found: error
           retention-days: 14

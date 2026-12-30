@@ -95,7 +95,7 @@ def inspect_frozen(exe):
                 if z.testzip() is not None: raise RuntimeError("Invalid embedded base library ZIP")
                 record["zip_entries"]=sorted(z.namelist())
         entries.append(record)
-    required={"omni","omni.assistant","omni.privacy","omni.security","omni.storage","omni.voice","omni.modules.cli","speech_recognition","pyaudio","pocketsphinx"}
+    required={"omni","omni.assistant","omni.gui","tkinter","omni.privacy","omni.security","omni.storage","omni.voice","omni.modules.cli","speech_recognition","pyaudio","pocketsphinx"}
     if not required.issubset(modules):
         raise RuntimeError("Missing expected modules: "+str(sorted(required-modules)))
     if "sounddevice" in modules:

@@ -1,0 +1,243 @@
+"""Desktop interface for OMNI. Local by default; no cloud or microphone at startup."""
+import io
+from contextlib import redirect_stdout, redirect_stderr
+import queue
+import shlex
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+
+from . import __version__, voice
+from .assistant import Omni
+from .privacy import offline, HOSTS
+from .modules.cli import run_module_command
+
+BG = '#101927'
+PANEL = '#182637'
+CARD = '#203247'
+INK = '#EDF5FD'
+MUTED = '#A8BED3'
+ACCENT = '#5BE1D5'
+BORDER = '#354B63'
+FONT = ('Segoe UI', 10)
+
+
+def local_reply(command, assistant):
+    """Use the existing local command router and module dispatcher, never a shell."""
+    text=command.strip()
+    if not text: return 'Enter a command.'
+    if len(text)>32000: return 'Command too long.'
+    try: words=shlex.split(text, posix=True)
+    except ValueError: return 'Invalid command quoting.'
+    return local_words(words, assistant, original=text)
+
+
+def local_words(words, assistant, original=None):
+    """Module argument list for file picker and fixed buttons, no shell parsing."""
+    captured=io.StringIO()
+    with redirect_stdout(captured), redirect_stderr(captured):
+        code=run_module_command(words)
+    if code is not None:
+        return captured.getvalue().strip() or 'No items yet.'
+    return assistant.handle(original if original is not None else ' '.join(words))
+
+
+def cloud_reply(provider, text, *, consent=False, factory=Omni):
+    """Cloud consent is per message; cloud output is displayed, never executed."""
+    if not consent: return 'Cloud request not authorized.'
+    if provider not in HOSTS or offline(): return 'Cloud request blocked. Local mode is active.'
+    if not text.strip() or len(text)>32000: return 'Enter a message up to 32,000 characters.'
+    brain=factory(provider=provider, allow_cloud=True)
+    if brain.provider.name != provider: return 'Selected cloud provider unavailable.'
+    # Do not use Omni.handle: cloud questions must not be interpreted as local actions.
+    return brain.provider.chat('Reply in the same language as the user. User: '+text)
+
+
+def voice_preview(heard):
+    """Voice input can populate the composer; it never executes a command."""
+    if not heard or not voice.is_wake_word(heard):
+        return None, 'No command recognized. Select Record and say “Omni, time”.'
+    command=voice.strip_wake_word(heard)
+    if not command: return None, 'Say Omni followed by a command.'
+    if voice._is_risky(command): return None, 'Sensitive voice instruction blocked. Nothing executed.'
+    return command, 'Voice recognized. Review the text, then choose Send local.'
+
+
+class Desktop:
+    def __init__(self, root, *, assistant=None, listen=None, speaker=None):
+        self.root=root
+        self.assistant=assistant or Omni(provider='local', allow_cloud=False)
+        self.listen=listen or voice.listen
+        self.speaker=speaker or voice.speak
+        self.events=queue.Queue(); self.busy=False; self.last_reply=''; self.controls=[]
+        self.root.title('OMNI | Desktop testing preview')
+        self.root.configure(bg=BG); self.root.geometry('1080x720'); self.root.minsize(830,600)
+        self.root.protocol('WM_DELETE_WINDOW',self.close)
+        self.status=tk.StringVar(value='Ready · Local mode')
+        self.provider=tk.StringVar(value='gemini')
+        self.build()
+        self.add('OMNI', 'Welcome. Click a quick action, type a local command, or record one voice command.\nLocal mode supports built-in commands, not a full offline AI model. Cloud text is optional and requires explicit consent.')
+        self.root.after(80,self.drain)
+
+    def label(self, parent, text, *, size=10, fg=INK, bg=PANEL, bold=False, **kw):
+        return tk.Label(parent,text=text,font=('Segoe UI',size,'bold' if bold else 'normal'),fg=fg,bg=bg,anchor='w',**kw)
+
+    def button(self, parent, text, action, *, primary=False, width=None):
+        b=tk.Button(parent,text=text,command=action,font=('Segoe UI',10,'bold' if primary else 'normal'),
+                    bg=ACCENT if primary else CARD,fg=BG if primary else INK,
+                    activebackground='#9DEFE4' if primary else BORDER,activeforeground=BG if primary else INK,
+                    relief='flat',borderwidth=0,highlightthickness=1,highlightbackground=BORDER,
+                    padx=12,pady=9,anchor='w',cursor='hand2',takefocus=True,**({'width':width} if width else {}))
+        self.controls.append(b); return b
+
+    def build(self):
+        header=tk.Frame(self.root,bg=BG,padx=24,pady=18); header.pack(fill='x')
+        tk.Label(header,text='◉',font=('Segoe UI',26,'bold'),fg=ACCENT,bg=BG).pack(side='left',padx=(0,14))
+        title=tk.Frame(header,bg=BG); title.pack(side='left')
+        self.label(title,'OMNI',size=23,bg=BG,bold=True).pack(anchor='w')
+        self.label(title,'ONE MIND · MANY INSTRUMENTS',size=9,fg=MUTED,bg=BG).pack(anchor='w')
+        tk.Label(header,text='TESTING PREVIEW  '+__version__,fg=ACCENT,bg=CARD,font=('Segoe UI',10,'bold'),padx=12,pady=9).pack(side='right')
+        wrap=tk.Frame(self.root,bg=BG,padx=22,pady=0); wrap.pack(fill='both',expand=True)
+        sidebar=tk.Frame(wrap,bg=PANEL,padx=14,pady=16,width=235); sidebar.pack(side='left',fill='y',padx=(0,14))
+        self.label(sidebar,'QUICK ACTIONS',size=10,fg=ACCENT,bold=True).pack(fill='x',pady=(0,10))
+        self.quick={}
+        for label, command in [('Current time','time'),('System information','system info'),('Open Calculator','open calculator'),('Open Notepad','open notepad'),('My quick notes','notes'),('Routines due','routine due'),('Finance watchlist','finance list'),('Game timers','game timers')]:
+            b=self.button(sidebar,label,lambda c=command:self.submit_local(c)); b.pack(fill='x',pady=3); self.quick[command]=b
+        self.button(sidebar,'Review an email (.eml)',self.pick_email).pack(fill='x',pady=3)
+        self.label(sidebar,'These actions stay local.\nOpened apps have their own behavior.',size=9,fg=MUTED,justify='left',wraplength=205).pack(fill='x',pady=(12,0))
+        main=tk.Frame(wrap,bg=PANEL,padx=16,pady=12); main.pack(side='left',fill='both',expand=True)
+        h=tk.Frame(main,bg=PANEL); h.pack(fill='x',pady=(0,9))
+        self.label(h,'Conversation',size=16,bold=True).pack(side='left')
+        self.button(h,'Clear',self.clear).pack(side='right')
+        self.label(main,'LOCAL FIRST  ·  No automatic cloud requests  ·  Microphone off until selected',size=9,fg=MUTED,wraplength=670).pack(fill='x',pady=(0,9))
+        pane=tk.Frame(main,bg=BG,highlightthickness=1,highlightbackground=BORDER); pane.pack(fill='both',expand=True)
+        scroll=ttk.Scrollbar(pane);scroll.pack(side='right',fill='y')
+        self.transcript=tk.Text(pane,wrap='word',bg=BG,fg=INK,font=FONT,bd=0,padx=14,pady=12,insertbackground=INK,yscrollcommand=scroll.set,state='disabled',highlightthickness=0)
+        self.transcript.pack(side='left',fill='both',expand=True);scroll.configure(command=self.transcript.yview)
+        self.transcript.tag_config('OMNI',foreground=ACCENT,font=('Segoe UI',10,'bold'))
+        self.transcript.tag_config('You',foreground='#A5C7FF',font=('Segoe UI',10,'bold'))
+        self.transcript.tag_config('System',foreground='#FFCF89',font=('Segoe UI',10,'bold'))
+        self.transcript.tag_config('body',foreground=INK,spacing1=2,spacing3=11)
+        self.label(main,'Type a command or use the microphone',fg=MUTED,size=10).pack(fill='x',pady=(12,5))
+        self.compose=tk.Text(main,height=3,wrap='word',bg=CARD,fg=INK,insertbackground=INK,font=FONT,bd=0,padx=10,pady=8,highlightbackground=BORDER,highlightthickness=1)
+        self.compose.pack(fill='x');self.compose.bind('<Control-Return>',lambda e:(self.send_local(),'break')[1])
+        row=tk.Frame(main,bg=PANEL);row.pack(fill='x',pady=(9,4))
+        self.record=self.button(row,'Record command',self.record_command);self.record.pack(side='left',padx=(0,7))
+        self.button(row,'Speak last reply',self.speak_last).pack(side='left')
+        self.send=self.button(row,'Send local',self.send_local,primary=True);self.send.pack(side='right')
+        opts=tk.Frame(main,bg=PANEL);opts.pack(fill='x',pady=3)
+        self.label(opts,'Optional cloud text:',fg=MUTED,size=9).pack(side='left',padx=(0,8))
+        self.combo=ttk.Combobox(opts,textvariable=self.provider,values=('gemini','grok','openai'),state='readonly',width=9);self.combo.pack(side='left')
+        self.cloud_button=self.button(opts,'Ask cloud…',self.send_cloud);self.cloud_button.pack(side='right')
+        bottom=tk.Frame(self.root,bg=BG,padx=24,pady=11);bottom.pack(fill='x')
+        tk.Label(bottom,textvariable=self.status,fg=ACCENT,bg=BG,font=('Segoe UI',10,'bold'),anchor='w').pack(side='left')
+        tk.Label(bottom,text='Testing only · No sensitive or production data',fg=MUTED,bg=BG,font=('Segoe UI',9)).pack(side='right')
+        self.compose.focus_set()
+
+    def add(self, who, text):
+        if not isinstance(text,str):text=str(text)
+        self.transcript.configure(state='normal');self.transcript.insert('end',who+'\n',who)
+        self.transcript.insert('end',text[:32000]+'\n\n','body');self.transcript.configure(state='disabled');self.transcript.see('end')
+        if who=='OMNI':self.last_reply=text[:32000]
+
+    def clear(self):
+        if self.busy:return
+        self.transcript.configure(state='normal');self.transcript.delete('1.0','end');self.transcript.configure(state='disabled');self.last_reply='';self.status.set('Ready · Local mode')
+
+    def text(self): return self.compose.get('1.0','end-1c').strip()
+    def fill(self,text):self.compose.delete('1.0','end');self.compose.insert('1.0',text);self.compose.focus_set()
+
+    def start(self, kind, function, status):
+        if self.busy:return False
+        self.busy=True;self.status.set(status)
+        for b in self.controls:b.configure(state='disabled')
+        self.combo.configure(state='disabled')
+        def worker():
+            try: result=function(); self.events.put((kind,result,None))
+            except Exception: self.events.put((kind,None,'Operation could not complete. Check the app or microphone settings.'))
+        threading.Thread(target=worker,daemon=True).start();return True
+
+    def drain(self):
+        try: kind,result,error=self.events.get_nowait()
+        except queue.Empty: pass
+        else:
+            self.busy=False
+            for b in self.controls:b.configure(state='normal')
+            self.combo.configure(state='readonly')
+            self.status.set('Ready · Local mode')
+            if error:self.add('System',error)
+            elif kind=='voice':
+                value,msg=voice_preview(result);self.add('System',msg)
+                if value:self.fill(value)
+            elif kind=='speak':
+                if not result:self.add('System','No local speech engine available. Reply remains on screen.')
+            else:self.add('OMNI',result)
+        self.root.after(80,self.drain)
+
+    def submit_local(self,command):
+        if not command.strip() or self.busy:return
+        self.add('You',command);self.start('reply',lambda:local_reply(command,self.assistant),'Working · Local mode')
+
+    def send_local(self):
+        if self.busy:return
+        command=self.text()
+        if not command:return
+        self.fill('');self.submit_local(command)
+
+    def send_cloud(self):
+        if self.busy:return
+        message=self.text();provider=self.provider.get()
+        if not message:return
+        if offline():self.add('System','OMNI_OFFLINE is enabled; cloud requests are blocked.');return
+        if provider not in HOSTS:return
+        if not messagebox.askyesno('Send this text to a cloud provider?',f'This sends the entered text to {provider} at {HOSTS[provider]}. The provider may retain data or charge for usage. Never send sensitive information. Continue with this one request?',parent=self.root):return
+        self.fill('');self.add('You',f'[{provider} cloud] '+message)
+        self.start('reply',lambda:cloud_reply(provider,message,consent=True),f'Cloud request · {provider}')
+
+    def pick_email(self):
+        if self.busy:return
+        if not messagebox.askyesno('Local email review','Choose an .eml file for local analysis. No email will be sent. Use synthetic data only for testing.',parent=self.root):return
+        path=filedialog.askopenfilename(parent=self.root,filetypes=[('Email file','*.eml')]);
+        if path:self.add('You','Review selected email locally');self.start('reply',lambda:local_words(['email','triage',path],self.assistant),'Working · Local mode')
+
+    def record_command(self):
+        if self.busy:return
+        self.add('System','Recording one local command. Say “Omni, time”. No audio is uploaded.');self.start('voice',lambda:self.listen(timeout=5,phrase_time_limit=8,backend='local',allow_cloud=False),'MIC ON · Recording one command (local)')
+
+    def speak_last(self):
+        if self.last_reply and not self.busy:
+            reply=self.last_reply;self.start('speak',lambda:self.speaker(reply),'Speaking through local OS voice')
+
+    def close(self):
+        if self.busy:
+            if not messagebox.askyesno('Close OMNI','An operation is in progress. Close OMNI and stop this session?',parent=self.root):return
+        self.root.destroy()
+
+
+def main():
+    root=tk.Tk();Desktop(root);root.mainloop();return 0
+
+
+def self_test():
+    """Exercise actual widgets without physical audio, cloud requests or app launches."""
+    root=tk.Tk();root.withdraw()
+    calls=[]
+    def fake_listen(**kw):calls.append(kw);return 'Omni, time'
+    app=Desktop(root,listen=fake_listen,speaker=lambda _:True)
+    def idle():
+        deadline=time.monotonic()+8
+        while app.busy and time.monotonic()<deadline:root.update();time.sleep(.025)
+        assert not app.busy
+    try:
+        assert not calls and app.assistant.provider.name=='local'
+        app.quick['time'].invoke();idle();assert 'time' in app.transcript.get('1.0','end') and app.last_reply
+        app.quick['system info'].invoke();idle();assert 'Python' in app.last_reply
+        app.fill('open notepad & harmless');app.send.invoke();idle();assert 'not in the trusted catalog' in app.last_reply
+        app.record.invoke();idle();assert app.text()=='time' and calls==[{'timeout':5,'phrase_time_limit':8,'backend':'local','allow_cloud':False}]
+        assert voice_preview('Omni delete file')[0] is None and voice_preview('time')[0] is None
+        app.send.invoke();idle();assert app.text()=='' and app.last_reply
+        app.clear();assert app.last_reply=='' and app.transcript.get('1.0','end').strip()==''
+        print('PASS: GUI startup, quick actions, rejected app target, explicit local microphone simulation, transcript review, send and clear')
+        return 0
+    finally:root.destroy()

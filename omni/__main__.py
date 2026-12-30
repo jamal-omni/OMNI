@@ -3,7 +3,15 @@ from . import __version__, REVISION
 from .assistant import Omni
 from . import voice
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv and getattr(sys, "frozen", False) and sys.platform == "win32":
+        from .gui import main as gui_main
+        return gui_main()
     p=argparse.ArgumentParser(prog="omni",description="OMNI - One Mind, Many Instruments. Voice-first AI assistant core.")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--gui",action="store_true",help="Start the graphical desktop interface")
+    mode.add_argument("--cli",action="store_true",help="Start interactive command-line mode")
+    mode.add_argument("--gui-self-test",action="store_true",help="Verify GUI widgets without real microphone or cloud")
     p.add_argument("--version",action="version",version=f"OMNI {__version__} ({REVISION})")
     p.add_argument("--provider",choices=["local","gemini","grok","openai"],default=None,help="Brain provider (default: OMNI_PROVIDER env or local)")
     p.add_argument("--allow-cloud",action="store_true",help="Consent to send text to the selected cloud brain for this invocation")
@@ -13,6 +21,11 @@ def main(argv=None):
     p.add_argument("--voice",action="store_true",help="Voice control mode (microphone + spoken replies)")
     p.add_argument("command",nargs="*",help="Command to run once, e.g. omni time / omni open notepad / omni voice / omni say hello")
     a=p.parse_args(argv)
+    if a.gui or a.gui_self_test:
+        if a.voice or a.command or a.provider or a.allow_cloud or a.self_test or a.self_test_wav or a.stt != "local":
+            p.error("GUI mode is separate from CLI and voice flags")
+        from .gui import main as gui_main, self_test as gui_self_test
+        return gui_self_test() if a.gui_self_test else gui_main()
     if a.self_test_wav and not a.self_test: p.error("--self-test-wav requires --self-test")
     if a.self_test: return voice.native_self_test(a.self_test_wav)
     omni=Omni(provider=a.provider,allow_cloud=a.allow_cloud)

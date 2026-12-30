@@ -17,6 +17,10 @@ Cloud text requires selecting a provider and the --allow-cloud option; the selec
 
 Provider usage, storage, retention, data location, age and regional restrictions, training and deletion vary by account and provider. OMNI has no control over upstream retention or deletion. Check [Gemini API terms](https://ai.google.dev/gemini-api/terms), [OpenAI data controls](https://platform.openai.com/docs/guides/your-data), and [xAI documentation](https://docs.x.ai/) before use. Do not use free services for sensitive records; review the actual account terms and obtain required permissions before deployment.
 
+## Graphical interface
+
+The GUI opens in local mode with no microphone or cloud request. Conversation text exists in memory in the window and can be cleared. The GUI exposes a separate optional cloud text button that displays its provider and requires consent for each message; output is displayed, not executed as commands. The Record command button captures a single bounded local speech segment and requires the wake word, then puts the recognized text into the composer for review; no audio is uploaded through the GUI. Speak last reply uses the installed OS voice only when selected.
+
 ## Microphone
 
 Recording requires pressing Enter and is bounded; a wake-word check occurs after transcription. Cloud transcription sends the entire activated segment, not just speech after "Omni." Local speech recognition uses the optional PocketSphinx integration. Legacy Google free-recognizer transport is disabled. No automatic cloud fallback, continuous recording, or voice-only approval. Use q or Ctrl+C to stop; close the application or revoke OS microphone permission to hard-mute. Installed speech engines and third-party recognition packages have their own privacy behavior.

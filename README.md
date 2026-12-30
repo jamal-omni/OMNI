@@ -70,9 +70,13 @@ The legacy Google free-recognizer backend is disabled pending secure transport v
 
 The CLI handles these local module commands in interactive mode as well. Voice supports the simple assistant router only. No model text is automatically executed as commands. Reminder, search and risky transaction placeholders do not perform the indicated action.
 
+## Graphical desktop preview
+
+Double-click the Windows RC4 test executable to open the desktop GUI. Quick actions use the local router; Record command captures one local English command and shows a transcript for review; Speak last reply uses the local OS voice. Cloud text is a separate button with consent per message and the selected destination shown. No microphone or cloud request at startup. The interface does not add an offline generative model or make unfinished features work. From source use `python -m omni --gui` (Tk installed); from a terminal use `OMNI.exe --cli` or any existing command.
+
 ## Windows testing prerelease
 
-Version 0.1.1-rc.3 is an explicitly **unsigned Windows x64 testing-only candidate** with source hardening. Do not use sensitive or production data. See [testing instructions and limitations](TESTING-ONLY.md) and [Windows release checks](docs/WINDOWS_RELEASE.md). GitHub provenance and checksums are not Windows publisher signatures.
+Version 0.1.1-rc.4 is an explicitly **unsigned Windows x64 testing-only candidate** with source hardening. Do not use sensitive or production data. See [testing instructions and limitations](TESTING-ONLY.md) and [Windows release checks](docs/WINDOWS_RELEASE.md). GitHub provenance and checksums are not Windows publisher signatures.
 
 ## Builds and verification
 
