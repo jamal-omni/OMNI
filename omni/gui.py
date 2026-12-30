@@ -72,7 +72,9 @@ class Desktop:
         self.speaker=speaker or voice.speak
         self.events=queue.Queue(); self.busy=False; self.last_reply=''; self.controls=[]
         self.root.title('OMNI | Desktop testing preview')
-        self.root.configure(bg=BG); self.root.geometry('1080x720'); self.root.minsize(830,600)
+        self.root.configure(bg=BG)
+        w=min(1080,max(780,self.root.winfo_screenwidth()-50)); h=min(700,max(590,self.root.winfo_screenheight()-110))
+        self.root.geometry(f'{w}x{h}+20+20'); self.root.minsize(780,590)
         self.root.protocol('WM_DELETE_WINDOW',self.close)
         self.status=tk.StringVar(value='Ready · Local mode')
         self.provider=tk.StringVar(value='gemini')
@@ -88,49 +90,51 @@ class Desktop:
                     bg=ACCENT if primary else CARD,fg=BG if primary else INK,
                     activebackground='#9DEFE4' if primary else BORDER,activeforeground=BG if primary else INK,
                     relief='flat',borderwidth=0,highlightthickness=1,highlightbackground=BORDER,
-                    padx=12,pady=9,anchor='w',cursor='hand2',takefocus=True,**({'width':width} if width else {}))
+                    padx=12,pady=6,anchor='w',cursor='hand2',takefocus=True,**({'width':width} if width else {}))
         self.controls.append(b); return b
 
     def build(self):
-        header=tk.Frame(self.root,bg=BG,padx=24,pady=18); header.pack(fill='x')
+        self.root.grid_columnconfigure(0,weight=1); self.root.grid_rowconfigure(1,weight=1)
+        header=tk.Frame(self.root,bg=BG,padx=22,pady=12); header.grid(row=0,column=0,sticky='ew')
         tk.Label(header,text='◉',font=('Segoe UI',26,'bold'),fg=ACCENT,bg=BG).pack(side='left',padx=(0,14))
         title=tk.Frame(header,bg=BG); title.pack(side='left')
         self.label(title,'OMNI',size=23,bg=BG,bold=True).pack(anchor='w')
         self.label(title,'ONE MIND · MANY INSTRUMENTS',size=9,fg=MUTED,bg=BG).pack(anchor='w')
         tk.Label(header,text='TESTING PREVIEW  '+__version__,fg=ACCENT,bg=CARD,font=('Segoe UI',10,'bold'),padx=12,pady=9).pack(side='right')
-        wrap=tk.Frame(self.root,bg=BG,padx=22,pady=0); wrap.pack(fill='both',expand=True)
-        sidebar=tk.Frame(wrap,bg=PANEL,padx=14,pady=16,width=235); sidebar.pack(side='left',fill='y',padx=(0,14))
+        wrap=tk.Frame(self.root,bg=BG,padx=20,pady=0); wrap.grid(row=1,column=0,sticky='nsew')
+        sidebar=tk.Frame(wrap,bg=PANEL,padx=12,pady=10,width=220); sidebar.pack(side='left',fill='y',padx=(0,14))
         self.label(sidebar,'QUICK ACTIONS',size=10,fg=ACCENT,bold=True).pack(fill='x',pady=(0,10))
         self.quick={}
         for label, command in [('Current time','time'),('System information','system info'),('Open Calculator','open calculator'),('Open Notepad','open notepad'),('My quick notes','notes'),('Routines due','routine due'),('Finance watchlist','finance list'),('Game timers','game timers')]:
-            b=self.button(sidebar,label,lambda c=command:self.submit_local(c)); b.pack(fill='x',pady=3); self.quick[command]=b
-        self.button(sidebar,'Review an email (.eml)',self.pick_email).pack(fill='x',pady=3)
+            b=self.button(sidebar,label,lambda c=command:self.submit_local(c)); b.pack(fill='x',pady=2); self.quick[command]=b
+        self.button(sidebar,'Review an email (.eml)',self.pick_email).pack(fill='x',pady=2)
         self.label(sidebar,'These actions stay local.\nOpened apps have their own behavior.',size=9,fg=MUTED,justify='left',wraplength=205).pack(fill='x',pady=(12,0))
-        main=tk.Frame(wrap,bg=PANEL,padx=16,pady=12); main.pack(side='left',fill='both',expand=True)
-        h=tk.Frame(main,bg=PANEL); h.pack(fill='x',pady=(0,9))
+        main=tk.Frame(wrap,bg=PANEL,padx=14,pady=10); main.pack(side='left',fill='both',expand=True)
+        main.grid_columnconfigure(0,weight=1);main.grid_rowconfigure(2,weight=1)
+        h=tk.Frame(main,bg=PANEL); h.grid(row=0,column=0,sticky='ew',pady=(0,5))
         self.label(h,'Conversation',size=16,bold=True).pack(side='left')
         self.button(h,'Clear',self.clear).pack(side='right')
-        self.label(main,'LOCAL FIRST  ·  No automatic cloud requests  ·  Microphone off until selected',size=9,fg=MUTED,wraplength=670).pack(fill='x',pady=(0,9))
-        pane=tk.Frame(main,bg=BG,highlightthickness=1,highlightbackground=BORDER); pane.pack(fill='both',expand=True)
+        self.label(main,'LOCAL FIRST  ·  No automatic cloud requests  ·  Microphone off until selected',size=9,fg=MUTED,wraplength=530).grid(row=1,column=0,sticky='ew',pady=(0,5))
+        pane=tk.Frame(main,bg=BG,highlightthickness=1,highlightbackground=BORDER); pane.grid(row=2,column=0,sticky='nsew')
         scroll=ttk.Scrollbar(pane);scroll.pack(side='right',fill='y')
-        self.transcript=tk.Text(pane,wrap='word',bg=BG,fg=INK,font=FONT,bd=0,padx=14,pady=12,insertbackground=INK,yscrollcommand=scroll.set,state='disabled',highlightthickness=0)
+        self.transcript=tk.Text(pane,height=7,width=32,wrap='word',bg=BG,fg=INK,font=FONT,bd=0,padx=14,pady=12,insertbackground=INK,yscrollcommand=scroll.set,state='disabled',highlightthickness=0)
         self.transcript.pack(side='left',fill='both',expand=True);scroll.configure(command=self.transcript.yview)
         self.transcript.tag_config('OMNI',foreground=ACCENT,font=('Segoe UI',10,'bold'))
         self.transcript.tag_config('You',foreground='#A5C7FF',font=('Segoe UI',10,'bold'))
         self.transcript.tag_config('System',foreground='#FFCF89',font=('Segoe UI',10,'bold'))
         self.transcript.tag_config('body',foreground=INK,spacing1=2,spacing3=11)
-        self.label(main,'Type a command or use the microphone',fg=MUTED,size=10).pack(fill='x',pady=(12,5))
-        self.compose=tk.Text(main,height=3,wrap='word',bg=CARD,fg=INK,insertbackground=INK,font=FONT,bd=0,padx=10,pady=8,highlightbackground=BORDER,highlightthickness=1)
-        self.compose.pack(fill='x');self.compose.bind('<Control-Return>',lambda e:(self.send_local(),'break')[1])
-        row=tk.Frame(main,bg=PANEL);row.pack(fill='x',pady=(9,4))
+        self.label(main,'Type a command or use the microphone',fg=MUTED,size=10).grid(row=3,column=0,sticky='ew',pady=(8,4))
+        self.compose=tk.Text(main,height=2,width=32,wrap='word',bg=CARD,fg=INK,insertbackground=INK,font=FONT,bd=0,padx=10,pady=8,highlightbackground=BORDER,highlightthickness=1)
+        self.compose.grid(row=4,column=0,sticky='ew');self.compose.bind('<Control-Return>',lambda e:(self.send_local(),'break')[1])
+        row=tk.Frame(main,bg=PANEL);row.grid(row=5,column=0,sticky='ew',pady=(7,3))
         self.record=self.button(row,'Record command',self.record_command);self.record.pack(side='left',padx=(0,7))
         self.button(row,'Speak last reply',self.speak_last).pack(side='left')
         self.send=self.button(row,'Send local',self.send_local,primary=True);self.send.pack(side='right')
-        opts=tk.Frame(main,bg=PANEL);opts.pack(fill='x',pady=3)
+        opts=tk.Frame(main,bg=PANEL);opts.grid(row=6,column=0,sticky='ew',pady=2)
         self.label(opts,'Optional cloud text:',fg=MUTED,size=9).pack(side='left',padx=(0,8))
         self.combo=ttk.Combobox(opts,textvariable=self.provider,values=('gemini','grok','openai'),state='readonly',width=9);self.combo.pack(side='left')
         self.cloud_button=self.button(opts,'Ask cloud…',self.send_cloud);self.cloud_button.pack(side='right')
-        bottom=tk.Frame(self.root,bg=BG,padx=24,pady=11);bottom.pack(fill='x')
+        bottom=tk.Frame(self.root,bg=BG,padx=22,pady=7);bottom.grid(row=2,column=0,sticky='ew')
         tk.Label(bottom,textvariable=self.status,fg=ACCENT,bg=BG,font=('Segoe UI',10,'bold'),anchor='w').pack(side='left')
         tk.Label(bottom,text='Testing only · No sensitive or production data',fg=MUTED,bg=BG,font=('Segoe UI',9)).pack(side='right')
         self.compose.focus_set()
@@ -221,10 +225,13 @@ def main():
 
 def self_test():
     """Exercise actual widgets without physical audio, cloud requests or app launches."""
-    root=tk.Tk();root.withdraw()
+    root=tk.Tk()
     calls=[]
     def fake_listen(**kw):calls.append(kw);return 'Omni, time'
     app=Desktop(root,listen=fake_listen,speaker=lambda _:True)
+    root.geometry('820x600+20+20'); root.update_idletasks(); root.update()
+    for widget in (app.record, app.send, app.cloud_button, app.compose):
+        assert widget.winfo_ismapped() and widget.winfo_rooty()+widget.winfo_height() <= root.winfo_rooty()+root.winfo_height(), 'Control clipped at 820x600'
     def idle():
         deadline=time.monotonic()+8
         while app.busy and time.monotonic()<deadline:root.update();time.sleep(.025)
