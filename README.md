@@ -48,7 +48,7 @@ Install reviewed microphone dependencies only if needed:
     python -m pip install -r requirements-voice.txt
     python -m omni --voice
 
-Press Enter before each bounded recording, then say "Omni, time." Type q at the activation prompt or press Ctrl+C to stop. Local STT requires PocketSphinx and appropriate language models (not bundled; quality/device support unverified). With no local recognizer, use typed commands instead. Spoken output uses installed OS voices; speech recognition and audio hardware require platform testing.
+Press Enter before each bounded recording, then say "Omni, time." Type q at the activation prompt or press Ctrl+C to stop. Local STT requires PocketSphinx and appropriate language models. The Windows x64 test bundle includes the English model; speech quality and actual devices are unverified. With no local recognizer, use typed commands instead. Spoken output uses installed OS voices; speech recognition and audio hardware require platform testing.
 
 To explicitly send an activated recording to Gemini:
 
@@ -69,6 +69,10 @@ The legacy Google free-recognizer backend is disabled pending secure transport v
     python -m omni stream
 
 The CLI handles these local module commands in interactive mode as well. Voice supports the simple assistant router only. No model text is automatically executed as commands. Reminder, search and risky transaction placeholders do not perform the indicated action.
+
+## Windows testing prerelease
+
+Version 0.1.1-rc.3 is an explicitly **unsigned Windows x64 testing-only candidate** with source hardening. Do not use sensitive or production data. See [testing instructions and limitations](TESTING-ONLY.md) and [Windows release checks](docs/WINDOWS_RELEASE.md). GitHub provenance and checksums are not Windows publisher signatures.
 
 ## Builds and verification
 

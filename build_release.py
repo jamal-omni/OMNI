@@ -70,10 +70,18 @@ def main():
             extras=[]
             if os.name=="nt":
                 version_file=temp/"version-info.txt"
-                version_file.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,1,1,2),prodvers=(0,1,1,2),mask=0x3f,flags=0x0,OS=0x40004,fileType=0x1,subtype=0x0,date=(0,0)),kids=[StringFileInfo([StringTable('040904B0',[StringStruct('FileDescription','OMNI desktop assistant'),StringStruct('FileVersion','0.1.1.2'),StringStruct('InternalName','OMNI'),StringStruct('OriginalFilename','OMNI.exe'),StringStruct('ProductName','OMNI'),StringStruct('ProductVersion','0.1.1-rc.2')])]),VarFileInfo([VarStruct('Translation',[1033,1200])])])",encoding="utf-8")
+                version_file.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,1,1,3),prodvers=(0,1,1,3),mask=0x3f,flags=0x0,OS=0x40004,fileType=0x1,subtype=0x0,date=(0,0)),kids=[StringFileInfo([StringTable('040904B0',[StringStruct('FileDescription','OMNI desktop assistant'),StringStruct('FileVersion','0.1.1.3'),StringStruct('InternalName','OMNI'),StringStruct('OriginalFilename','OMNI.exe'),StringStruct('ProductName','OMNI'),StringStruct('ProductVersion','0.1.1-rc.3')])]),VarFileInfo([VarStruct('Translation',[1033,1200])])])",encoding="utf-8")
                 extras+=["--version-file",str(version_file)]
             if args.bundle_voice:
-                extras+=["--collect-data","speech_recognition","--collect-data","pocketsphinx",
+                # OMNI captures with PyAudio and uses Decoder, not sounddevice/LiveSpeech.
+                # SpeechRecognition's generic hook copies unused cross-platform FLAC binaries.
+                hooks=temp/"hooks"; hooks.mkdir()
+                (hooks/"hook-speech_recognition.py").write_text(
+                    'from PyInstaller.utils.hooks import collect_data_files\n'
+                    'datas = collect_data_files("speech_recognition", excludes=["flac-*"])\n',
+                    encoding="utf-8")
+                extras+=["--additional-hooks-dir",str(hooks),"--exclude-module","sounddevice",
+                        "--collect-data","pocketsphinx",
                         "--copy-metadata","pocketsphinx","--copy-metadata","SpeechRecognition",
                         "--copy-metadata","PyAudio","--hidden-import","pyaudio"]
             subprocess.run([sys.executable,"-m","PyInstaller","--onefile","--console","--noupx",*extras,
@@ -105,7 +113,13 @@ def main():
         )
         smoke+=((["--provider","gemini","--allow-cloud","private test"],"local"),(["open","notepad & harmless"],"not in"))
         env.update(GEMINI_API_KEY="fake-offline-test-key", XAI_API_KEY="fake-offline-test-key", OPENAI_API_KEY="fake-offline-test-key")
-        if args.bundle_voice: smoke+=((["--self-test"],"PASS: bundled offline recognition"),)
+        if args.bundle_voice:
+            import base64, zlib
+            fixture=temp/"synthetic-hello-world.wav"
+            fixture.write_bytes(zlib.decompress(base64.b64decode(
+                (ROOT/"tests/fixtures/hello-world.wav.zlib.b64").read_bytes())))
+            smoke+=((["--self-test"],"PASS: bundled offline recognition"),
+                     (["--self-test","--self-test-wav",str(fixture)],"PASS: synthetic phrase hello world"))
         for command, expected in smoke:
             result=subprocess.run([*launch,*command],check=True,timeout=120,env=env,cwd=temp,capture_output=True,text=True)
             if expected and expected not in result.stdout:

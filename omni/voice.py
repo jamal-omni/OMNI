@@ -246,8 +246,8 @@ def safe_sphinx():
         return False
 
 
-def native_self_test():
-    """Verify bundled speech imports and decode synthetic silence without the mic."""
+def native_self_test(fixture_path=None):
+    """Verify bundled speech imports and decode synthetic audio without the mic."""
     try:
         import speech_recognition as sr
         import pyaudio
@@ -266,6 +266,17 @@ def native_self_test():
         except sr.UnknownValueError:
             pass  # silence is intentionally not intelligible speech
         print("PASS: bundled offline recognition, silence fixture; microphone not activated")
+        if fixture_path is not None:
+            with open(fixture_path, "rb") as source:
+                fixture=source.read(4*1024*1024+1)
+            if len(fixture)>4*1024*1024:
+                raise ValueError("Oversized self-test fixture")
+            result=transcribe_audio(fixture, recognizer=rec, sr_module=sr,
+                                    env={"OMNI_LANGUAGE":"en-US","OMNI_OFFLINE":"1"})
+            if "hello world" not in " ".join((result or "").lower().split()):
+                print("FAIL: synthetic phrase did not decode as hello world")
+                return 1
+            print("PASS: synthetic phrase hello world")
         print("PocketSphinx",version("pocketsphinx"),"SpeechRecognition",version("SpeechRecognition"),"PyAudio",version("PyAudio"))
         return 0
     except Exception as exc:

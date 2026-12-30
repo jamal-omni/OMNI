@@ -1,7 +1,7 @@
 name: Windows native release candidate
 on:
   push:
-    branches: ['release/windows-v0.1.1-rc2']
+    branches: ['release/windows-v0.1.1-rc3']
 permissions:
   contents: read
 jobs:
@@ -52,19 +52,24 @@ jobs:
       - name: Record executable signature status and package inventory
         run: |
           $sig=Get-AuthenticodeSignature -LiteralPath .\dist\OMNI.exe
+          if ($sig.Status -ne "NotSigned") { throw "Unexpected signature state" }
           "Status: $($sig.Status)" | Out-File -Encoding utf8 .\dist\authenticode.txt
           "A GitHub provenance attestation is not an Authenticode publisher signature." | Out-File -Append -Encoding utf8 .\dist\authenticode.txt
           Get-FileHash .\dist\OMNI.exe -Algorithm SHA256 | Format-List
           python scripts/release_metadata.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble and verify testing-only ZIP
+        run: python scripts/package_test_release.py
       - name: Generate GitHub build provenance
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45
         with:
-          subject-path: dist/OMNI.exe
+          subject-path: |
+            dist/OMNI.exe
+            publication/*.zip
       - name: Upload verified candidate (not a public stable release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: OMNI-Windows-x64-v0.1.1-rc.2
-          path: dist/
+          name: OMNI-Windows-x64-v0.1.1-rc.3
+          path: publication/
           if-no-files-found: error
           retention-days: 14
