@@ -1,0 +1,56 @@
+name: Refresh historical v0.1.0 security notice
+on:
+  push:
+    branches:
+      - release/refresh-v0.1.0-notice-rc3
+permissions:
+  contents: write
+jobs:
+  update-notes:
+    if: github.repository == 'jamal-omni/OMNI' && github.event.created == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify releases and update only historical notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, subprocess
+          from urllib.request import Request, urlopen
+          import os
+
+          base = "https://api.github.com/repos/jamal-omni/OMNI"
+          def api(path, body=None):
+              headers = {"Accept": "application/vnd.github+json",
+                         "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                         "X-GitHub-Api-Version": "2022-11-28"}
+              data = None if body is None else json.dumps(body).encode()
+              request = Request(base + path, data=data, headers=headers,
+                                method="GET" if body is None else "PATCH")
+              with urlopen(request, timeout=30) as response:
+                  return json.load(response)
+
+          old = api("/releases/tags/v0.1.0")
+          rc = api("/releases/tags/v0.1.1-rc.3")
+          assert old["id"] == 501311115 and old["tag_name"] == "v0.1.0"
+          assert not old["draft"] and not old["prerelease"]
+          assert hashlib.sha256(old["body"].encode()).hexdigest() == "bf39c6efb4d5efcf41993cfef872cee993959d002e75051b689397a9c09199a7"
+          assert rc["id"] == 503956395 and not rc["draft"] and rc["prerelease"]
+          assert any(a["id"] == 971803226 and a["digest"] == "sha256:181e7bd1b142cbadfffd302220d99161c6ae13f3381face3dafef57edcf07c24" for a in rc["assets"])
+          new_body = "**SECURITY NOTICE (2026-12-30): Historical release — do not use these downloads with real credentials or sensitive data.** The v0.1.0 executables and source packages predate the security and privacy remediation. Do not use them for production or rely on their approval, privacy, or offline behavior. The historical assets are retained unchanged for provenance.\n\n### Current Windows testing option\n\n[OMNI v0.1.1 RC3 — unsigned testing-only prerelease](https://github.com/jamal-omni/OMNI/releases/tag/v0.1.1-rc.3) includes the remediation and verified Windows testing evidence. [Download the complete RC3 testing ZIP](https://github.com/jamal-omni/OMNI/releases/download/v0.1.1-rc.3/OMNI-Windows-x64-v0.1.1-rc.3-UNSIGNED-TESTING.zip), read the included testing/privacy notices, verify the checksums and keep Windows security protections enabled. Use only for controlled testing with synthetic data; do not supply real API keys or sensitive personal information. No signed stable replacement has been published. GitHub's Latest label excludes prereleases and does not mean v0.1.0 is recommended.\n\n### Historical downloads (not recommended for use)\n\n- **OMNI-Windows.exe** — original Windows executable.\n- **OMNI-Windows.zip** — original Windows source package, launcher and build script.\n- **OMNI-Linux.pyz** — original Linux zipapp.\n- **OMNI-macOS.zip** — original macOS launcher and build script.\n\nThe v0.1.0 materials are retained for historical reference, not as verified secure or production-ready software.\n"
+          def assets(release):
+              return sorted((a["id"], a["name"], a["size"], a["digest"]) for a in release["assets"])
+          after = api("/releases/501311115", {"body": new_body})
+          assert after["body"] == new_body
+          assert assets(after) == assets(old)
+          for key in ("id", "tag_name", "name", "target_commitish", "draft", "prerelease"):
+              assert after[key] == old[key]
+          assert api("/releases/latest")["id"] == old["id"]
+          rc_after = api("/releases/tags/v0.1.1-rc.3")
+          assert assets(rc_after) == assets(rc) and rc_after["body"] == rc["body"]
+          assert rc_after["prerelease"] and not rc_after["draft"]
+          print("Updated historical release body only; verified both releases and all asset IDs/digests unchanged.")
+          PY
