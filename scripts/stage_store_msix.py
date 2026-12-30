@@ -77,7 +77,7 @@ def main():
     resources=sub(manifest,FOUNDATION,'Resources')
     sub(resources,FOUNDATION,'Resource',{'Language':'en-us'})
     applications=sub(manifest,FOUNDATION,'Applications')
-    app=sub(applications,FOUNDATION,'Application',{'Id':'OMNI','Executable':'OMNI.exe','EntryPoint':'Windows.FullTrustApplication'})
+    app=sub(applications,FOUNDATION,'Application',{'Id':'OMNI','Executable':'OMNI.exe','EntryPoint':'Windows.FullTrustApplication',f'{{{DESKTOP4}}}Subsystem':'console',f'{{{DESKTOP4}}}SupportsMultipleInstances':'true'})
     sub(app,UAP,'VisualElements',{'DisplayName':a.display_name,'Description':'Local desktop assistant testing preview','BackgroundColor':'#0F1E34','Square150x150Logo':'Assets\\Square150x150Logo.png','Square44x44Logo':'Assets\\Square44x44Logo.png'})
     ext=sub(sub(app,FOUNDATION,'Extensions'),UAP5,'Extension',{'Category':'windows.appExecutionAlias','Executable':'OMNI.exe','EntryPoint':'Windows.FullTrustApplication'})
     alias=sub(ext,UAP5,'AppExecutionAlias',{f'{{{DESKTOP4}}}Subsystem':'console'})
