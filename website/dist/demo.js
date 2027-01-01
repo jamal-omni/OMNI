@@ -1,4 +1,15 @@
 "use strict";
+
+// Keep fragment targets clear when navigation wraps or the text size changes.
+const header = document.querySelector("header.top");
+if (header && "ResizeObserver" in window) {
+  const syncHeader = () => {
+    document.documentElement.style.setProperty("--header-height", header.offsetHeight + "px");
+  };
+  syncHeader();
+  new ResizeObserver(syncHeader).observe(header);
+}
+
 const output=document.getElementById("demo-result");
 const preview={
   time:()=> "Current time: "+new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"short"}).format(new Date())+". This browser demonstration does not call an AI.",
