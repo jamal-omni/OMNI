@@ -1,7 +1,7 @@
 name: Windows native release candidate
 on:
   push:
-    branches: ['release/windows-v0.1.1-rc4-gui']
+    branches: ['feature/omni-ai-plugins']
 permissions:
   contents: read
 jobs:
@@ -123,7 +123,7 @@ jobs:
       - name: Upload verified candidate (not a public stable release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: OMNI-Windows-x64-v0.1.1-rc.4
+          name: OMNI-Windows-x64-v0.1.1-rc.5
           path: publication/
           if-no-files-found: error
           retention-days: 14

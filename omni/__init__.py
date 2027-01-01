@@ -1,5 +1,5 @@
 """OMNI - One Mind, Many Instruments."""
-__version__="0.1.1-rc.4"
+__version__="0.1.1-rc.5"
 try:
     from ._build_revision import REVISION
 except ImportError:

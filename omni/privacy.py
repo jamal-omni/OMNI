@@ -5,7 +5,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 HOSTS = {"gemini": "generativelanguage.googleapis.com",
-         "grok": "api.x.ai", "openai": "api.openai.com"}
+         "claude": "api.anthropic.com", "grok": "api.x.ai", "openai": "api.openai.com"}
 
 def offline(env=None):
     env = os.environ if env is None else env

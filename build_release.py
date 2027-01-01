@@ -70,7 +70,7 @@ def main():
             extras=[]
             if os.name=="nt":
                 version_file=temp/"version-info.txt"
-                version_file.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,1,1,4),prodvers=(0,1,1,4),mask=0x3f,flags=0x0,OS=0x40004,fileType=0x1,subtype=0x0,date=(0,0)),kids=[StringFileInfo([StringTable('040904B0',[StringStruct('FileDescription','OMNI desktop assistant'),StringStruct('FileVersion','0.1.1.4'),StringStruct('InternalName','OMNI'),StringStruct('OriginalFilename','OMNI.exe'),StringStruct('ProductName','OMNI'),StringStruct('ProductVersion','0.1.1-rc.4')])]),VarFileInfo([VarStruct('Translation',[1033,1200])])])",encoding="utf-8")
+                version_file.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,1,1,5),prodvers=(0,1,1,5),mask=0x3f,flags=0x0,OS=0x40004,fileType=0x1,subtype=0x0,date=(0,0)),kids=[StringFileInfo([StringTable('040904B0',[StringStruct('FileDescription','OMNI desktop assistant'),StringStruct('FileVersion','0.1.1.5'),StringStruct('InternalName','OMNI'),StringStruct('OriginalFilename','OMNI.exe'),StringStruct('ProductName','OMNI'),StringStruct('ProductVersion','0.1.1-rc.5')])]),VarFileInfo([VarStruct('Translation',[1033,1200])])])",encoding="utf-8")
                 extras+=["--version-file",str(version_file),"--hide-console","hide-early"]
             if args.bundle_voice:
                 # OMNI captures with PyAudio and uses Decoder, not sounddevice/LiveSpeech.

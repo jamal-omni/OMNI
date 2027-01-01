@@ -8,7 +8,7 @@ A provider-flexible desktop assistant **prototype** with local commands and opti
 |---|---|
 | Time, system info, session notes, allowlisted applications | Implemented; app availability varies by OS |
 | Local text mode | Local echo and commands, not an offline language model |
-| Gemini, Grok, OpenAI text | Optional, one explicitly selected provider; no live provider verification in this revision |
+| Gemini, Claude, Grok, OpenAI text | Optional, one explicitly selected provider; no live provider verification in this revision |
 | Microphone voice | Explicit recording activation and wake-word check; optional local STT or separately selected cloud STT; real hardware testing pending |
 | Email | Local .eml triage, summaries and drafts; SMTP library requires exact preview approval and authenticated TLS; sending not wired to CLI |
 | Routines | Local schedule storage and due-time calculation; no background scheduler |
@@ -39,7 +39,7 @@ Set a provider API key in your current shell; do not commit or paste it into a c
     export GEMINI_API_KEY="..."
     python -m omni --provider gemini --allow-cloud "Explain photosynthesis"
 
-Windows PowerShell uses $env:GEMINI_API_KEY="...". For Grok use XAI_API_KEY and --provider grok; for OpenAI use OPENAI_API_KEY and --provider openai. Select models with the documented environment variables. There is no automatic cross-provider fallback or live market/search tool. Avoid confidential or personal data; see [privacy notice](PRIVACY.md) and applicable provider terms.
+Windows PowerShell uses $env:GEMINI_API_KEY="...". For Claude use ANTHROPIC_API_KEY and --provider claude; for Grok use XAI_API_KEY and --provider grok; for OpenAI use OPENAI_API_KEY and --provider openai. Select models with the documented environment variables. There is no automatic cross-provider fallback or live market/search tool. Avoid confidential or personal data; see [privacy notice](PRIVACY.md) and applicable provider terms.
 
 ## Optional voice
 
@@ -72,11 +72,11 @@ The CLI handles these local module commands in interactive mode as well. Voice s
 
 ## Graphical desktop preview
 
-Double-click the Windows RC4 test executable to open the desktop GUI. Quick actions use the local router; Record command captures one local English command and shows a transcript for review; Speak last reply uses the local OS voice. Cloud text is a separate button with consent per message and the selected destination shown. No microphone or cloud request at startup. The interface does not add an offline generative model or make unfinished features work. From source use `python -m omni --gui` (Tk installed); from a terminal use `OMNI.exe --cli` or any existing command.
+When a Windows RC5 test executable is built, double-click it to open the desktop GUI. Quick actions use the local router; Record command captures one local English command and shows a transcript for review; Speak last reply uses the local OS voice. The AI plugin selector offers Gemini, Claude, Grok and ChatGPT via the OpenAI API. Set up a masked session-only API key or use an environment key; the selected provider shows key availability without contacting a service. Cloud text is a separate button with consent per message and the selected destination shown. Drafts stay available until explicitly discarded. See [AI plugins](docs/AI_PLUGINS.md). No microphone or cloud request at startup. The interface does not add an offline generative model or make unfinished features work. From source use `python -m omni --gui` (Tk installed); from a terminal use `OMNI.exe --cli` or any existing command.
 
 ## Windows testing prerelease
 
-Version 0.1.1-rc.4 is an explicitly **unsigned Windows x64 testing-only candidate** with source hardening. Do not use sensitive or production data. See [testing instructions and limitations](TESTING-ONLY.md) and [Windows release checks](docs/WINDOWS_RELEASE.md). GitHub provenance and checksums are not Windows publisher signatures.
+Version 0.1.1-rc.5 is a **development candidate, not a published or signed release** with source hardening. Do not use sensitive or production data. See [testing instructions and limitations](TESTING-ONLY.md) and [Windows release checks](docs/WINDOWS_RELEASE.md). GitHub provenance and checksums are not Windows publisher signatures.
 
 ## Builds and verification
 

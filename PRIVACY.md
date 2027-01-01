@@ -12,14 +12,15 @@ Cloud text requires selecting a provider and the --allow-cloud option; the selec
 |---|---|---|
 | Google Gemini API | Prompt, API authentication header; activated WAV for Gemini STT | Text reply or transcription |
 | xAI API | Prompt and API authentication header | Text reply |
+| Anthropic Claude API | Prompt and API authentication header | Text reply |
 | OpenAI API | Prompt and API authentication header | Text reply |
 | Configured SMTP server (library only) | Approved message, address, subject and SMTP credentials | Email delivery |
 
-Provider usage, storage, retention, data location, age and regional restrictions, training and deletion vary by account and provider. OMNI has no control over upstream retention or deletion. Check [Gemini API terms](https://ai.google.dev/gemini-api/terms), [OpenAI data controls](https://platform.openai.com/docs/guides/your-data), and [xAI documentation](https://docs.x.ai/) before use. Do not use free services for sensitive records; review the actual account terms and obtain required permissions before deployment.
+Provider usage, storage, retention, data location, age and regional restrictions, training and deletion vary by account and provider. OMNI has no control over upstream retention or deletion. Check [Gemini API terms](https://ai.google.dev/gemini-api/terms), [OpenAI data controls](https://platform.openai.com/docs/guides/your-data), [Anthropic privacy information](https://privacy.anthropic.com/) and [xAI documentation](https://docs.x.ai/) before use. Do not use free services for sensitive records; review the actual account terms and obtain required permissions before deployment.
 
 ## Graphical interface
 
-The GUI opens in local mode with no microphone or cloud request. Conversation text exists in memory in the window and can be cleared. The GUI exposes a separate optional cloud text button that displays its provider and requires consent for each message; output is displayed, not executed as commands. The Record command button captures a single bounded local speech segment and requires the wake word, then puts the recognized text into the composer for review; no audio is uploaded through the GUI. Speak last reply uses the installed OS voice only when selected.
+The GUI opens in local mode with no microphone or cloud request. Conversation text exists in memory in the window and can be cleared. The GUI exposes a separate optional cloud text button that displays its provider and requires consent for each message; output is displayed, not executed as commands. The selected plugin may be configured with a masked API key kept only in process memory until forgotten or the program exits. Session keys are not written to disk, passed as command-line arguments or inserted into the prompt; the app cannot promise secure memory erasure. An environment key may remain available after the session override is forgotten. No API calls happen just by selecting a plugin or entering a key. Draft text remains in the composer after a cloud request; Discard draft clears it, while Clear chat clears conversation only. The Record command button captures a single bounded local speech segment and requires the wake word, then puts the recognized text into the composer for review; no audio is uploaded through the GUI. Speak last reply uses the installed OS voice only when selected.
 
 ## Microphone
 
@@ -33,4 +34,4 @@ Logging is off by default. OMNI_LOG_METADATA=1 enables bounded, content-free act
 
 ## Secrets and incident response
 
-Use scoped, short-lived credentials where offered; do not store API keys in repo files or distribute them in executables. Environment variables are transitional, not a secure vault. Review your OS credential manager and rotate exposed keys. Report vulnerabilities privately via the repository owner's GitHub security reporting channel if enabled; otherwise seek a private contact rather than posting credentials or exploit details publicly.
+Use scoped, short-lived credentials where offered; do not store API keys in repo files or distribute them in executables. Session credentials and environment variables are transitional, not a secure vault. Do not paste credentials in the chat composer. Review your OS credential manager and rotate exposed keys. Report vulnerabilities privately via the repository owner's GitHub security reporting channel if enabled; otherwise seek a private contact rather than posting credentials or exploit details publicly.

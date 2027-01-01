@@ -13,7 +13,7 @@ def main(argv=None):
     mode.add_argument("--cli",action="store_true",help="Start interactive command-line mode")
     mode.add_argument("--gui-self-test",action="store_true",help="Verify GUI widgets without real microphone or cloud")
     p.add_argument("--version",action="version",version=f"OMNI {__version__} ({REVISION})")
-    p.add_argument("--provider",choices=["local","gemini","grok","openai"],default=None,help="Brain provider (default: OMNI_PROVIDER env or local)")
+    p.add_argument("--provider",choices=["local","gemini","claude","grok","openai"],default=None,help="Brain provider (default: OMNI_PROVIDER env or local)")
     p.add_argument("--allow-cloud",action="store_true",help="Consent to send text to the selected cloud brain for this invocation")
     p.add_argument("--stt",choices=["local","gemini"],default="local",help="Speech recognition backend; cloud requires --allow-cloud and a separate explicit selection")
     p.add_argument("--self-test",action="store_true",help="Check bundled offline recognition; no microphone")

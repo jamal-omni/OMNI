@@ -6,11 +6,12 @@ import shlex
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox, filedialog, simpledialog
 
 from . import __version__, voice
 from .assistant import Omni
 from .privacy import offline, HOSTS
+from .providers import PLUGINS, get_provider
 from .modules.cli import run_module_command
 
 BG = '#101927'
@@ -43,12 +44,12 @@ def local_words(words, assistant, original=None):
     return assistant.handle(original if original is not None else ' '.join(words))
 
 
-def cloud_reply(provider, text, *, consent=False, factory=Omni):
+def cloud_reply(provider, text, *, consent=False, factory=Omni, credential=None):
     """Cloud consent is per message; cloud output is displayed, never executed."""
     if not consent: return 'Cloud request not authorized.'
     if provider not in HOSTS or offline(): return 'Cloud request blocked. Local mode is active.'
     if not text.strip() or len(text)>32000: return 'Enter a message up to 32,000 characters.'
-    brain=factory(provider=provider, allow_cloud=True)
+    brain=factory(provider=provider, allow_cloud=True, **({"credential":credential} if credential is not None else {}))
     if brain.provider.name != provider: return 'Selected cloud provider unavailable.'
     # Do not use Omni.handle: cloud questions must not be interpreted as local actions.
     return brain.provider.chat('Reply in the same language as the user. User: '+text)
@@ -78,7 +79,8 @@ class Desktop:
         self.root.protocol('WM_DELETE_WINDOW',self.close)
         self.status=tk.StringVar(value='Ready · Local mode')
         self.provider=tk.StringVar(value='gemini')
-        self.build()
+        self.plugin_status=tk.StringVar(); self.session_keys={}
+        self.build(); self.refresh_plugin()
         self.add('OMNI', 'Welcome. Click a quick action, type a local command, or record one voice command.\nLocal mode supports built-in commands, not a full offline AI model. Cloud text is optional and requires explicit consent.')
         self.root.after(80,self.drain)
 
@@ -105,7 +107,7 @@ class Desktop:
         sidebar=tk.Frame(wrap,bg=PANEL,padx=12,pady=10,width=220); sidebar.pack(side='left',fill='y',padx=(0,14))
         self.label(sidebar,'QUICK ACTIONS',size=10,fg=ACCENT,bold=True).pack(fill='x',pady=(0,10))
         self.quick={}
-        for label, command in [('Current time','time'),('System information','system info'),('Open Calculator','open calculator'),('Open Notepad','open notepad'),('My quick notes','notes'),('Routines due','routine due'),('Finance watchlist','finance list'),('Game timers','game timers')]:
+        for label, command in [('Current time','time'),('System information','system info'),('Open Calculator','open calculator'),('Open Notepad','open notepad'),('My quick notes','notes'),('Routines due','routine due'),('Finance watchlist','finance list'),('View game timers','game timers')]:
             b=self.button(sidebar,label,lambda c=command:self.submit_local(c)); b.pack(fill='x',pady=2); self.quick[command]=b
         self.button(sidebar,'Review an email (.eml)',self.pick_email).pack(fill='x',pady=2)
         self.label(sidebar,'These actions stay local.\nOpened apps have their own behavior.',size=9,fg=MUTED,justify='left',wraplength=205).pack(fill='x',pady=(12,0))
@@ -113,7 +115,7 @@ class Desktop:
         main.grid_columnconfigure(0,weight=1);main.grid_rowconfigure(2,weight=1)
         h=tk.Frame(main,bg=PANEL); h.grid(row=0,column=0,sticky='ew',pady=(0,5))
         self.label(h,'Conversation',size=16,bold=True).pack(side='left')
-        self.button(h,'Clear',self.clear).pack(side='right')
+        self.button(h,'Clear chat',self.clear).pack(side='right')
         self.label(main,'LOCAL FIRST  ·  No automatic cloud requests  ·  Microphone off until selected',size=9,fg=MUTED,wraplength=530).grid(row=1,column=0,sticky='ew',pady=(0,5))
         pane=tk.Frame(main,bg=BG,highlightthickness=1,highlightbackground=BORDER); pane.grid(row=2,column=0,sticky='nsew')
         scroll=ttk.Scrollbar(pane);scroll.pack(side='right',fill='y')
@@ -126,14 +128,19 @@ class Desktop:
         self.label(main,'Type a command or use the microphone',fg=MUTED,size=10).grid(row=3,column=0,sticky='ew',pady=(8,4))
         self.compose=tk.Text(main,height=2,width=32,wrap='word',bg=CARD,fg=INK,insertbackground=INK,font=FONT,bd=0,padx=10,pady=8,highlightbackground=BORDER,highlightthickness=1)
         self.compose.grid(row=4,column=0,sticky='ew');self.compose.bind('<Control-Return>',lambda e:(self.send_local(),'break')[1])
+        self.compose.bind('<Tab>',lambda e:(e.widget.tk_focusNext().focus_set(),'break')[1])
+        self.compose.bind('<Shift-Tab>',lambda e:(e.widget.tk_focusPrev().focus_set(),'break')[1])
         row=tk.Frame(main,bg=PANEL);row.grid(row=5,column=0,sticky='ew',pady=(7,3))
         self.record=self.button(row,'Record command',self.record_command);self.record.pack(side='left',padx=(0,7))
-        self.button(row,'Speak last reply',self.speak_last).pack(side='left')
+        self.button(row,'Speak reply',self.speak_last).pack(side='left')
+        self.button(row,'Discard draft',lambda:self.fill('')).pack(side='left',padx=4)
         self.send=self.button(row,'Send local',self.send_local,primary=True);self.send.pack(side='right')
         opts=tk.Frame(main,bg=PANEL);opts.grid(row=6,column=0,sticky='ew',pady=2)
-        self.label(opts,'Optional cloud text:',fg=MUTED,size=9).pack(side='left',padx=(0,8))
-        self.combo=ttk.Combobox(opts,textvariable=self.provider,values=('gemini','grok','openai'),state='readonly',width=9);self.combo.pack(side='left')
+        self.label(opts,'AI plugin:',fg=MUTED,size=9).pack(side='left',padx=(0,5))
+        self.combo=ttk.Combobox(opts,textvariable=self.provider,values=tuple(PLUGINS),state='readonly',width=7);self.combo.pack(side='left'); self.combo.bind('<<ComboboxSelected>>',lambda e:self.refresh_plugin())
+        self.button(opts,'Set up',self.plugin_setup).pack(side='left',padx=4)
         self.cloud_button=self.button(opts,'Ask cloud…',self.send_cloud);self.cloud_button.pack(side='right')
+        tk.Label(main,textvariable=self.plugin_status,fg=MUTED,bg=PANEL,font=('Segoe UI',9),anchor='w').grid(row=7,column=0,sticky='ew')
         bottom=tk.Frame(self.root,bg=BG,padx=22,pady=7);bottom.grid(row=2,column=0,sticky='ew')
         tk.Label(bottom,textvariable=self.status,fg=ACCENT,bg=BG,font=('Segoe UI',10,'bold'),anchor='w').pack(side='left')
         tk.Label(bottom,text='Testing only · No sensitive or production data',fg=MUTED,bg=BG,font=('Segoe UI',9)).pack(side='right')
@@ -168,12 +175,14 @@ class Desktop:
         else:
             self.busy=False
             for b in self.controls:b.configure(state='normal')
-            self.combo.configure(state='readonly')
+            self.combo.configure(state='readonly'); self.refresh_plugin()
             self.status.set('Ready · Local mode')
             if error:self.add('System',error)
             elif kind=='voice':
                 value,msg=voice_preview(result);self.add('System',msg)
-                if value:self.fill(value)
+                if value:
+                    if self.text():self.add('System','Voice preview (draft preserved): '+value)
+                    else:self.fill(value)
             elif kind=='speak':
                 if not result:self.add('System','No local speech engine available. Reply remains on screen.')
             else:self.add('OMNI',result)
@@ -189,15 +198,43 @@ class Desktop:
         if not command:return
         self.fill('');self.submit_local(command)
 
+    def refresh_plugin(self):
+        provider=self.provider.get()
+        if offline(): state='Offline · cloud disabled'
+        else:
+            try:
+                state='Key available' if get_provider(provider,credential=self.session_keys.get(provider)).available() else 'Setup needed'
+            except Exception: state='Invalid configuration'
+        self.plugin_status.set(PLUGINS[provider][0]+' · '+state+' · No connection until Send')
+    def plugin_setup(self):
+        if self.busy:return
+        name=self.provider.get(); label,env,url,model=PLUGINS[name]
+        if offline():
+            messagebox.showinfo(label,'Offline mode blocks cloud requests. Local buttons still work.',parent=self.root);return
+        answer=messagebox.askyesnocancel(label+' setup',f'Get your own API key from {url} (API billing may be separate from a chat subscription).\n\nYes: enter a masked key for this session only.\nNo: forget the session key (an environment key, if set, is unchanged).\nCancel: keep current settings.\n\nEnvironment alternative: {env}; model override: {model}.',parent=self.root)
+        if answer is True:
+            key=simpledialog.askstring(label,'API key (memory only; not saved):',show='*',parent=self.root)
+            if key is not None and key.strip() and len(key)<4096 and not any(c.isspace() for c in key.strip()):
+                self.session_keys[name]=key.strip()
+            elif key is not None:messagebox.showwarning(label,'Key not saved. Enter one nonempty key without spaces.',parent=self.root)
+        elif answer is False:self.session_keys.pop(name,None)
+        self.refresh_plugin()
     def send_cloud(self):
         if self.busy:return
         message=self.text();provider=self.provider.get()
         if not message:return
+        if len(message)>32000:self.add('System','Draft too long (maximum 32,000 characters).');return
         if offline():self.add('System','OMNI_OFFLINE is enabled; cloud requests are blocked.');return
         if provider not in HOSTS:return
-        if not messagebox.askyesno('Send this text to a cloud provider?',f'This sends the entered text to {provider} at {HOSTS[provider]}. The provider may retain data or charge for usage. Never send sensitive information. Continue with this one request?',parent=self.root):return
-        self.fill('');self.add('You',f'[{provider} cloud] '+message)
-        self.start('reply',lambda:cloud_reply(provider,message,consent=True),f'Cloud request · {provider}')
+        credential=self.session_keys.get(provider)
+        try: available=get_provider(provider,credential=credential).available()
+        except Exception:available=False
+        if not available:
+            self.add('System','Selected AI plugin needs setup. Choose Set up; your draft is intact.');return
+        if not messagebox.askyesno('Send this text to a cloud provider?',f'This sends ONLY the entered draft and a small instruction prefix to {PLUGINS[provider][0]} at {HOSTS[provider]}. The provider may retain data or charge for usage. Never send sensitive information. Continue with this one request?',parent=self.root):return
+        self.add('You',f'[{provider} cloud] '+message)
+        self.start('reply',lambda:cloud_reply(provider,message,consent=True,credential=credential),f'Cloud request · {provider}')
+        # Deliberately retain the draft on success or error. Discard draft is explicit.
 
     def pick_email(self):
         if self.busy:return
@@ -216,7 +253,7 @@ class Desktop:
     def close(self):
         if self.busy:
             if not messagebox.askyesno('Close OMNI','An operation is in progress. Close OMNI and stop this session?',parent=self.root):return
-        self.root.destroy()
+        self.session_keys.clear(); self.root.destroy()
 
 
 def main():
@@ -230,8 +267,8 @@ def self_test():
     def fake_listen(**kw):calls.append(kw);return 'Omni, time'
     app=Desktop(root,listen=fake_listen,speaker=lambda _:True)
     root.geometry('820x600+20+20'); root.update_idletasks(); root.update()
-    for widget in (app.record, app.send, app.cloud_button, app.compose):
-        assert widget.winfo_ismapped() and widget.winfo_rooty()+widget.winfo_height() <= root.winfo_rooty()+root.winfo_height(), 'Control clipped at 820x600'
+    for widget in (*app.controls, app.combo, app.compose):
+        assert widget.winfo_ismapped() and widget.winfo_rooty()+widget.winfo_height() <= root.winfo_rooty()+root.winfo_height() and widget.winfo_rootx()+widget.winfo_width() <= root.winfo_rootx()+root.winfo_width(), 'Control clipped at 820x600'
     def idle():
         deadline=time.monotonic()+8
         while app.busy and time.monotonic()<deadline:root.update();time.sleep(.025)
@@ -244,6 +281,7 @@ def self_test():
         app.record.invoke();idle();assert app.text()=='time' and calls==[{'timeout':5,'phrase_time_limit':8,'backend':'local','allow_cloud':False}]
         assert voice_preview('Omni delete file')[0] is None and voice_preview('time')[0] is None
         app.send.invoke();idle();assert app.text()=='' and app.last_reply
+        app.fill('keep me');app.record.invoke();idle();assert app.text()=='keep me'
         app.clear();assert app.last_reply=='' and app.transcript.get('1.0','end').strip()==''
         print('PASS: GUI startup, quick actions, rejected app target, explicit local microphone simulation, transcript review, send and clear')
         return 0
