@@ -6,6 +6,9 @@
 > [!NOTE]
 > **New Windows testing prerelease:** [OMNI v0.1.1 RC3 — UNSIGNED TESTING ONLY](https://github.com/jamal-omni/OMNI/releases/tag/v0.1.1-rc.3) includes the security/privacy remediation and native Windows test evidence. Download the complete ZIP and verify its checksums/provenance; it does not have an Authenticode publisher signature. Do not disable Windows protections or use sensitive data. [Tested source and feature status](https://github.com/jamal-omni/OMNI/tree/3d10434b1084054d701ed5b0c7c8647a06542808). This prerelease does not replace the latest stable release.
 
+> [!NOTE]
+> **OMNI product website:** [Explore the desktop assistant, interactive demo, provider guide and release status](https://omni-desktop-assistant.engr-ameena-3056.chatgpt.site/). The website is informational only and is not a signed installer or connected AI service. [RC5 multi-AI GUI development (draft PR #2)](https://github.com/jamal-omni/OMNI/pull/2) adds selectable Gemini, Claude, Grok and OpenAI API adapters; the Windows native build passed, but live providers, physical microphone and Store installation remain unverified. [Website and growth-plan source (draft PR #3)](https://github.com/jamal-omni/OMNI/pull/3). The default branch application and public RC3 prerelease remain unchanged.
+
 OMNI is an experimental, voice-first AI assistant prototype. The feature descriptions below describe the original design, not independently verified security or privacy guarantees.
 
 OMNI is built from scratch as a provider-flexible assistant core: **Google Gemini** as the main brain (real-time voice, search grounding, screen understanding), **Grok (xAI)** as a specialist for X/social trends and early market signals, OpenAI as an alternative, and instant local commands that never wait for the cloud.
