@@ -1,9 +1,16 @@
-# Documentation only: OMNI does not load TOML configuration.
-# Configure the desktop via CLI flags and environment:
-# OMNI_OFFLINE=1                 block implemented cloud transports
-# OMNI_PROVIDER=local            default
-# OMNI_LOG_METADATA=1            opt-in content-free metadata
-# OMNI_LANGUAGE=en-US           selected STT language
-# GEMINI_API_KEY / XAI_API_KEY / OPENAI_API_KEY (shell only)
-# OMNI_GEMINI_MODEL / OMNI_GROK_MODEL
-# Cloud still requires --allow-cloud; cloud STT requires --stt gemini.
+# OMNI configuration example. Copy to config.toml and adjust.
+# API keys are NEVER stored here - set them as environment variables:
+#   GEMINI_API_KEY, XAI_API_KEY, OPENAI_API_KEY
+[omni]
+provider = "gemini"        # gemini | grok | openai | local
+gemini_model = "gemini-flash-latest"  # or set OMNI_GEMINI_MODEL env var
+specialist_provider = "grok"  # social / finance signals
+wake_word = "Omni"
+[security]
+approval_required = ["delete", "send_email", "spend", "trade", "purchase"]
+[modules]
+routines = true
+email = true
+social = true
+finance = true
+game_assistant = true

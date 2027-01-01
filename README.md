@@ -1,90 +1,159 @@
 # OMNI — One Mind, Many Instruments
 
-A provider-flexible desktop assistant **prototype** with local commands and optional cloud text and voice. This development revision contains security hardening; it is not certified for sensitive or production workloads.
+> [!WARNING]
+> **Release status:** The public v0.1.0 downloads and the current default-branch code predate the security and privacy remediation. Do not rely on them for sensitive data or production use, and avoid supplying real API keys. A signed Windows replacement has not yet been published.
 
-## Feature status
+> [!NOTE]
+> **New Windows testing prerelease:** [OMNI v0.1.1 RC3 — UNSIGNED TESTING ONLY](https://github.com/jamal-omni/OMNI/releases/tag/v0.1.1-rc.3) includes the security/privacy remediation and native Windows test evidence. Download the complete ZIP and verify its checksums/provenance; it does not have an Authenticode publisher signature. Do not disable Windows protections or use sensitive data. [Tested source and feature status](https://github.com/jamal-omni/OMNI/tree/3d10434b1084054d701ed5b0c7c8647a06542808). This prerelease does not replace the latest stable release.
 
-| Feature | Status |
-|---|---|
-| Time, system info, session notes, allowlisted applications | Implemented; app availability varies by OS |
-| Local text mode | Local echo and commands, not an offline language model |
-| Gemini, Claude, Grok, OpenAI text | Optional, one explicitly selected provider; no live provider verification in this revision |
-| Microphone voice | Explicit recording activation and wake-word check; optional local STT or separately selected cloud STT; real hardware testing pending |
-| Email | Local .eml triage, summaries and drafts; SMTP library requires exact preview approval and authenticated TLS; sending not wired to CLI |
-| Routines | Local schedule storage and due-time calculation; no background scheduler |
-| Social and finance | Local analysis of supplied metrics/prices, watchlists and prompts; no live feeds, search grounding or trading |
-| Games | Local timers, task planning and notes; no PC/game automation, screen capture or purchasing |
-| Streaming voice | Experimental framing and injectable test transport; real network and always-listening disabled pending verification |
-| Mobile | Uncompiled Android/iOS starter source, not production apps |
+> [!NOTE]
+> **OMNI product website:** [Explore the desktop assistant, interactive demo, provider guide and release status](https://omni-desktop-assistant.engr-ameena-3056.chatgpt.site/). The website is informational only and is not a signed installer or connected AI service. [RC5 multi-AI GUI development (draft PR #2)](https://github.com/jamal-omni/OMNI/pull/2) adds selectable Gemini, Claude, Grok and OpenAI API adapters; the Windows native build passed, but live providers, physical microphone and Store installation remain unverified. [Website and growth-plan source (draft PR #3)](https://github.com/jamal-omni/OMNI/pull/3). The default branch application and public RC3 prerelease remain unchanged.
 
-## Run from source
+OMNI is an experimental, voice-first AI assistant prototype. The feature descriptions below describe the original design, not independently verified security or privacy guarantees.
 
-Python 3.10+ (standard library core).
+OMNI is built from scratch as a provider-flexible assistant core: **Google Gemini** as the main brain (real-time voice, search grounding, screen understanding), **Grok (xAI)** as a specialist for X/social trends and early market signals, OpenAI as an alternative, and instant local commands that never wait for the cloud.
 
-    git clone https://github.com/jamal-omni/OMNI.git
-    cd OMNI
-    python -m omni --help
-    python -m omni time
-    python -m omni system info
-    python -m omni open notepad
-    python -m omni note buy milk
-    python -m omni
+## What OMNI does
 
-Local mode is the default. Having a cloud key does not consent to cloud uploads. Set OMNI_OFFLINE=1 to block implemented desktop cloud transports even when cloud options are requested. It is not an operating-system network sandbox; separately launched applications and OS speech services have their own behavior.
+- **Voice PC control** — "Omni, open my game", "Omni, show my PC stats", multi-step tasks by voice or text.
+- **Routines & email** — reminders, schedules, daily briefings; read/summarize/draft email (sends only after your approval).
+- **Social channel optimization** — performance tracking, best posting times, content ideas, analytics summaries (YouTube and more).
+- **Stock-market assistance** — watchlists, market news, and early signals from global events to help you decide. *Analysis only: no AI can guarantee predictions, and OMNI never trades without your approval.*
+- **Game assistant** — planning, timers, routine tasks you approve, and reward optimization. You play the skill parts; OMNI handles planning and routines. *No anti-cheat evasion, no spending without approval.*
+- **General tasks** — apps, files, browser, office work, notes, search.
 
-## Optional cloud text
+## Intended security model (historical)
 
-Set a provider API key in your current shell; do not commit or paste it into a conversation.
+The following original design claims are not security guarantees for v0.1.0. See the release status warning above.
 
-    export GEMINI_API_KEY="..."
-    python -m omni --provider gemini --allow-cloud "Explain photosynthesis"
+- Safe actions (open app, time, system info, notes) run instantly.
+- Risky actions — **delete, send, spend, trade, purchase** — always require your approval first.
+- Blocked actions (anti-cheat evasion, credential theft, security bypass) are refused outright.
+- API keys live **only in environment variables**, never in code or config files.
+- Every input/output is written to an append-only activity log (`~/.omni/activity.log`).
 
-Windows PowerShell uses $env:GEMINI_API_KEY="...". For Claude use ANTHROPIC_API_KEY and --provider claude; for Grok use XAI_API_KEY and --provider grok; for OpenAI use OPENAI_API_KEY and --provider openai. Select models with the documented environment variables. There is no automatic cross-provider fallback or live market/search tool. Avoid confidential or personal data; see [privacy notice](PRIVACY.md) and applicable provider terms.
+See [docs/SECURITY.md](docs/SECURITY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Optional voice
+## Architecture
 
-Install reviewed microphone dependencies only if needed:
+```
+Voice/Text ──► Instant local commands ──► Tools (security-gated)
+     │                                        ▲
+     └──► Brain provider (Gemini main,        │
+          Grok specialist, OpenAI alt,        │
+          local fallback) ── tool calls ──────┘
+```
 
-    python -m pip install -r requirements-voice.txt
-    python -m omni --voice
+- Pure Python 3.10+ standard library core — no installs needed to run.
+- Provider abstraction: swap brains with one environment variable.
+- Voice control (`omni/voice.py`): wake word "Omni", spoken replies via the built-in OS voice, optional microphone input. Streaming Gemini Live core is in `omni/modules/streaming_voice.py` (partial, see Modules).
 
-Press Enter before each bounded recording, then say "Omni, time." Type q at the activation prompt or press Ctrl+C to stop. Local STT requires PocketSphinx and appropriate language models. The Windows x64 test bundle includes the English model; speech quality and actual devices are unverified. With no local recognizer, use typed commands instead. Spoken output uses installed OS voices; speech recognition and audio hardware require platform testing.
+## Installation
 
-To explicitly send an activated recording to Gemini:
+```bash
+git clone <your-repo-url> omni
+cd omni
+python3 -m omni --help
+```
 
-    python -m omni --provider gemini --allow-cloud --voice --stt gemini
+### Gemini setup (main brain)
 
-The legacy Google free-recognizer backend is disabled pending secure transport verification. Use cloud voice only with consent of nearby speakers. Voice does not approve sensitive operations. There is no built-in always-listening cloud microphone mode.
+1. Go to [aistudio.google.com](https://aistudio.google.com), sign in, click **Get API key → Create API key** (free tier works for testing).
+2. Set the key as an environment variable — **never commit it** to this repo or put it in code/config:
 
-## Local modules
+```bash
+export GEMINI_API_KEY="..."   # main brain
+export XAI_API_KEY="..."      # Grok specialist (optional)
+export OMNI_PROVIDER=gemini
+# Optional: override the model (default: gemini-flash-latest)
+export OMNI_GEMINI_MODEL=gemini-flash-latest
+```
 
-    python -m omni email triage mail.eml
-    python -m omni routine add morning "daily 08:00" "review tasks"
-    python -m omni routine due
-    python -m omni social metrics.csv
-    python -m omni finance add AAPL
-    python -m omni finance check AAPL=210
-    python -m omni game timer upgrade 30
-    python -m omni game plan 45
-    python -m omni stream
+Windows (PowerShell): `$env:GEMINI_API_KEY="..."`
 
-The CLI handles these local module commands in interactive mode as well. Voice supports the simple assistant router only. No model text is automatically executed as commands. Reminder, search and risky transaction placeholders do not perform the indicated action.
+Without a key, OMNI still runs its local instant commands and replies gracefully that no key is set.
 
-## Graphical desktop preview
+> **Status (2026-12-28):** Gemini brain tested online with `gemini-flash-latest` — OMNI introduced itself and confirmed it is fully online.
 
-When a Windows RC5 test executable is built, double-click it to open the desktop GUI. Quick actions use the local router; Record command captures one local English command and shows a transcript for review; Speak last reply uses the local OS voice. The AI plugin selector offers Gemini, Claude, Grok and ChatGPT via the OpenAI API. Set up a masked session-only API key or use an environment key; the selected provider shows key availability without contacting a service. Cloud text is a separate button with consent per message and the selected destination shown. Drafts stay available until explicitly discarded. See [AI plugins](docs/AI_PLUGINS.md). No microphone or cloud request at startup. The interface does not add an offline generative model or make unfinished features work. From source use `python -m omni --gui` (Tk installed); from a terminal use `OMNI.exe --cli` or any existing command.
+## Usage
 
-## Windows testing prerelease
+```bash
+python3 -m omni time
+python3 -m omni system info
+python3 -m omni open notepad
+python3 -m omni note buy milk
+python3 -m omni            # interactive mode
+python3 -m omni --provider grok "summarize today's market mood"
+```
 
-Version 0.1.1-rc.5 is a **development candidate, not a published or signed release** with source hardening. Do not use sensitive or production data. See [testing instructions and limitations](TESTING-ONLY.md) and [Windows release checks](docs/WINDOWS_RELEASE.md). GitHub provenance and checksums are not Windows publisher signatures.
+## Voice control
 
-## Builds and verification
+```bash
+python3 -m omni say "Hello, I am OMNI"   # test spoken output
+python3 -m omni --voice                  # voice mode (or: python3 -m omni voice)
+```
 
-**Historical warning:** v0.1.0 public downloads predate parts of the advertised source and lack these fixes. Do not rely on them for privacy or current functionality. They have not been replaced.
+Then say e.g. **"Omni, what time is it"**, **"Omni, open notepad"**, **"Omni, goodbye"** to stop.
 
-    python -m unittest discover -s tests -v
-    python build_release.py --format zipapp
+- **Spoken replies** use the voice already built into your OS — Windows SAPI, macOS `say`, Linux espeak/spd-say. Nothing to install.
+- **Microphone input** needs the optional packages (core stays stdlib-only):
 
-The zipapp build stages a fixed allowlist and smoke-tests the resulting artifact. Native builds require a separately reviewed and preinstalled PyInstaller; use build_release.py --format native on the target OS. Build scripts do not install or upgrade dependencies automatically. Release signing, immutable provenance, SBOM, platform-specific dependency locks and Windows/macOS/device tests remain required before distribution.
+```bash
+pip install -r requirements-voice.txt   # SpeechRecognition + PyAudio
+```
 
-See [security model](docs/SECURITY.md), [architecture](docs/ARCHITECTURE.md), [privacy notice](PRIVACY.md), and [license](LICENSE).
+  On Windows this installs from wheels; on macOS you may first need `brew install portaudio`, on Linux `sudo apt install portaudio19-dev`. Allow microphone permission for your terminal/Python when the OS asks. Without these packages OMNI prints a clear install hint instead of failing.
+- **Security:** risky voice commands (delete, send, spend, trade, purchase...) always ask for your explicit "yes" confirmation first — voice never auto-approves them.
+- **Improved listening:** sensitive mic settings (low energy threshold, ambient-noise adjustment, longer listen window) plus automatic gain normalization, so quiet laptop microphones are heard better. 8 kHz Bluetooth headset audio is upsampled safely.
+- **Multilingual voice:** speak in Urdu, Arabic, English, or other world languages. Gemini transcription auto-detects the language and transcribes in the original (no translation); OMNI replies in the same language. Set `OMNI_LANGUAGE` (e.g. `ur-PK`, `ar-SA`, `en-US`; default `auto`) to pin the free-recognizer fallback language — in auto mode it tries English, Urdu, then Arabic. Spoken replies pick a matching installed Windows voice when available, otherwise the default voice (install extra voices in Windows Settings for Urdu/Arabic speech). Wake word stays "Omni".
+- **Transcription:** if `GEMINI_API_KEY` is set in your environment, OMNI transcribes speech with Gemini (`gemini-flash-latest`) for better accuracy; otherwise it uses the free Google recognizer on the amplified audio. The key is read from the environment only — never commit it.
+- **Honest status:** the core voice loop (wake word → command → spoken reply) is done and tested. Always-listening streaming voice core exists with fallback; live Gemini Live mic/playback testing is pending.
+
+## Historical release archive
+
+**[v0.1.0 release archive and security warning](https://github.com/jamal-omni/OMNI/releases/tag/v0.1.0)**
+
+These downloads lack the security and privacy fixes. They are retained for historical reference, not recommended for current use.
+
+| Platform | Download | Notes |
+|---|---|---|
+| Windows | `OMNI-Windows.exe` | Historical Windows executable; not the hardened, signed replacement. |
+| Windows (source pkg) | `OMNI-Windows.zip` | App + `OMNI.bat` launcher + build script. |
+| Linux | `OMNI-Linux.pyz` | Self-contained zipapp, tested: `./OMNI-Linux.pyz --version`. |
+| macOS | `OMNI-macOS.zip` | Launcher + build script; build `.app` on a Mac. |
+| iOS | `ios/` in repo | SwiftUI companion source — build/sign in Xcode on a Mac. |
+| Android | `android/` in repo | Kotlin companion source — build in Android Studio. |
+
+## Grok (social & finance specialist)
+OMNI routes social/trend and finance/market/stock questions to Grok; everything else goes to Gemini.
+Setup: create a key at console.x.ai (the $5 **Prototype** starting point is enough to begin; pay-as-you-go after that),
+then set `XAI_API_KEY` in your environment — never commit the key. Optional `OMNI_GROK_MODEL` (default `grok-4.3`,
+tested online 2026-12-28). Try: `omni social "trending topics for a cartoon channel"` or `omni finance "global signals affecting markets today"`.
+Analysis only — no guaranteed predictions, no auto-trading; trades/purchases always need your explicit approval.
+
+
+## Modules
+
+- **Email + routines** (`omni/modules/email_routines.py`): parse .eml/text, triage (urgent/action/info/newsletter), extractive summary + action items, draft replies. Sending is blocked unless you explicitly approve **and** SMTP config is supplied. Routines: named schedules (`daily 08:00`, `weekdays 09:00`, `every 2 hours`...) stored locally; OMNI reports what is due. CLI: `omni email triage mail.eml`, `omni routine list|due|add ...`.
+- **Social analytics** (`omni/modules/social_analytics.py`): import channel metrics from CSV/JSON, engagement rate, growth %, best-post ranking, and a Grok optimization prompt built from your real numbers. CLI: `omni social metrics.csv`.
+- **Finance watchlist** (`omni/modules/finance_watchlist.py`): local watchlist + alert rules (above/below/% change), alert checking against prices you supply, position risk notes, Grok global-signal prompt. Analysis only — no guaranteed predictions, no auto-trading, not financial advice. CLI: `omni finance add AAPL`, `omni finance check AAPL=210`.
+- **Game assistant** (`omni/modules/game_assistant.py`): timers, reward planner (ranks tasks by reward-per-minute and fits your available time), session/learning notes. Screen understanding is approval-gated and not wired to capture yet. No anti-cheat evasion, no spending without your approval. CLI: `omni game timer upgrade 30`, `omni game plan 45`.
+- **Streaming voice** (`omni/modules/streaming_voice.py`): Gemini Live websocket client core (setup/framing) + always-listening wake-word loop, with graceful fallback to the standard voice loop. Partial: needs `GEMINI_API_KEY` + `pip install websockets`, mic capture/playback wiring and live testing still pending. CLI: `omni stream` reports readiness.
+- **Mobile companions** (`android/`, `ios/`): dark/cyan OMNI starters with chat, push-to-talk voice, and your own Gemini key stored in secure device storage (Android KeyStore / iOS Keychain). Starter source only — build in Android Studio / Xcode; not store-signed or device-tested yet.
+
+## Roadmap
+
+- [x] Core assistant, security gates, provider abstraction, activity log
+- [x] Gemini brain wiring (`gemini-flash-latest`, tested online 2026-12-28)
+- [x] Voice control core: wake word "Omni", spoken replies (built-in OS voice), optional mic input, approval gate in voice mode
+- [~] Real-time streaming voice core (Gemini Live client + always-listening wake-word loop, fallback to standard voice; live mic/playback testing pending)
+- [x] Email + routines module (triage/summary/drafts, approval-gated sending, routine schedules)
+- [x] Grok social/finance specialist routing (grok-4.3, tested online 2026-12-28)
+- [x] Social analytics module (CSV/JSON metrics, engagement/growth, Grok prompt)
+- [x] Finance watchlist + alert rules + Grok global-signal prompt (analysis only)
+- [x] Game assistant module: timers, reward planner, session notes (screen understanding approval-gated stub)
+- [~] Android + iOS companion starters (chat + push-to-talk voice + secure key storage; device build/testing pending)
+
+## License
+
+MIT — see [LICENSE](LICENSE).

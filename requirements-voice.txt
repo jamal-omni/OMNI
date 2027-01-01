@@ -1,7 +1,8 @@
-# Optional microphone dependencies; review hashes for your platform before install.
-SpeechRecognition==3.19.0
-PyAudio==0.2.14
-# Optional offline speech backend (requires language models):
-# pocketsphinx
-# For offline voice only, use a compatible patched wheel: pocketsphinx>=5.1.1
-# The Windows x64 CPython 3.13 release lock pins a verified compatible wheel.
+# Optional voice-input dependencies. OMNI core stays pure stdlib;
+# speech output uses the built-in OS voice (Windows SAPI / macOS say /
+# Linux espeak) and needs none of these.
+# Install only if you want microphone input:  pip install -r requirements-voice.txt
+SpeechRecognition>=3.10
+PyAudio>=0.2.14
+# Optional alternative TTS engine (not required):
+# pyttsx3>=2.90

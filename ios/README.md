@@ -46,6 +46,3 @@ TestFlight/App Store distribution. No Xcode project is included yet.
 - Push-to-talk only: no wake word / always-listening on iOS, and
   recognition language follows the device locale.
 - No offline mode: chat needs internet and a valid Gemini key.
-
-## Privacy hardening (untested source)
-The starter requests on-device recognition and refuses speech when unavailable. Stop records a transcript for review, not automatic sending. Keychain save/delete status is checked, Gemini redirects are rejected and error details are withheld. Verify real device behavior, App Transport Security, permissions, backup policy and privacy disclosures before distribution.

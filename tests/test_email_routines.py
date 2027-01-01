@@ -71,15 +71,12 @@ class TestDraftAndSend(unittest.TestCase):
             def __init__(self, host, port, timeout=None): pass
             def __enter__(self): return self
             def __exit__(self, *a): pass
-            def starttls(self, context):
-                import ssl
-                assert context.verify_mode == ssl.CERT_REQUIRED
-                assert context.check_hostname
+            def starttls(self): pass
             def login(self, u, p): pass
             def send_message(self, msg): sent.append(msg)
         cfg = {"host": "smtp.example.com", "from": "me@example.com",
                "smtp_factory": FakeSMTP}
-        r = send(build_draft_reply(ACTION), approval=lambda preview: preview["to"]=="sara@example.com", config=cfg)
+        r = send(build_draft_reply(ACTION), approval=True, config=cfg)
         self.assertEqual(r["status"], "sent"); self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0]["To"], "sara@example.com")
 

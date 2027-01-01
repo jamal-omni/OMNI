@@ -15,7 +15,7 @@ class TestTools(unittest.TestCase):
         r=default_registry(); self.assertTrue(r.run("time")); self.assertIn("Python",r.run("system_info"))
     def test_risky_not_auto_run(self):
         r=default_registry(); self.assertIn("Approval required",r.run("trade"))
-        self.assertIn("nothing executed",r.run("trade",approve=lambda x:True))
+        self.assertIn("approved",r.run("trade",approve=lambda x:True))
     def test_unknown(self): self.assertIn("Unknown",default_registry().run("nope"))
 class TestAssistant(unittest.TestCase):
     def test_instant_commands(self):

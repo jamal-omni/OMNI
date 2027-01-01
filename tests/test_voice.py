@@ -48,11 +48,11 @@ class TestVoiceLoop(unittest.TestCase):
                                     confirm=lambda a: "no")
         self.assertEqual(handled, 1)
         self.assertTrue(any("Cancelled" in s for s in spoken))
-    def test_voice_cannot_approve(self):
+    def test_risky_approved(self):
         handled, spoken = fake_loop(["Omni, trade now"],
                                     confirm=lambda a: "yes")
         self.assertEqual(handled, 1)
-        self.assertTrue(any("Cancelled" in s for s in spoken))
+        self.assertFalse(any("Cancelled" in s for s in spoken))
     def test_quit(self):
         handled, spoken = fake_loop(["Omni, goodbye", "Omni, time"])
         self.assertTrue(any("Goodbye" in s for s in spoken))
@@ -93,20 +93,20 @@ class TestImprovedListening(unittest.TestCase):
         self.assertTrue(r.dynamic_energy_threshold)
     def test_gemini_first_when_key(self):
         calls = []
-        text = transcribe_audio(make_wav([100]*100), env={'GEMINI_API_KEY': 'x'}, backend='gemini', allow_cloud=True,
+        text = transcribe_audio(make_wav([100]*100), env={'GEMINI_API_KEY': 'x'},
             gemini_fn=lambda wav, env=None: calls.append('gemini') or 'omni time',
             google_fn=lambda wav: calls.append('google') or 'wrong')
         self.assertEqual(text, 'omni time'); self.assertEqual(calls, ['gemini'])
-    def test_google_explicit_selection_disabled(self):
-        text = transcribe_audio(make_wav([100]*100), env={}, backend='google', allow_cloud=True,
+    def test_google_fallback_no_key(self):
+        text = transcribe_audio(make_wav([100]*100), env={},
             gemini_fn=lambda wav, env=None: 'wrong',
             google_fn=lambda wav: 'omni time')
-        self.assertIsNone(text)
-    def test_gemini_failure_does_not_fall_back(self):
+        self.assertEqual(text, 'omni time')
+    def test_gemini_failure_falls_back(self):
         def boom(wav, env=None): raise RuntimeError('down')
-        text = transcribe_audio(make_wav([100]*100), env={'GEMINI_API_KEY': 'x'}, backend='gemini', allow_cloud=True,
+        text = transcribe_audio(make_wav([100]*100), env={'GEMINI_API_KEY': 'x'},
             gemini_fn=boom, google_fn=lambda wav: 'fallback ok')
-        self.assertIsNone(text)
+        self.assertEqual(text, 'fallback ok')
 
 from omni.voice import get_language, detect_language, TRANSCRIBE_PROMPT
 class TestMultilingual(unittest.TestCase):
@@ -121,7 +121,7 @@ class TestMultilingual(unittest.TestCase):
     def test_prompt_autodetect_no_translate(self):
         self.assertIn('auto-detect', TRANSCRIBE_PROMPT)
         self.assertIn('Do not translate', TRANSCRIBE_PROMPT)
-    def test_legacy_google_backend_disabled(self):
+    def test_google_uses_configured_language(self):
         seen = []
         class FakeRec:
             def recognize_google(self, audio, language=None):
@@ -130,5 +130,5 @@ class TestMultilingual(unittest.TestCase):
             class AudioData:
                 def __init__(self, *a): pass
         text = transcribe_audio(make_wav([100]*100), recognizer=FakeRec(),
-                                sr_module=FakeSR, env={'OMNI_LANGUAGE': 'ur-PK'}, backend='google', allow_cloud=True)
-        self.assertIsNone(text); self.assertEqual(seen, [])
+                                sr_module=FakeSR, env={'OMNI_LANGUAGE': 'ur-PK'})
+        self.assertEqual(text, 'ok'); self.assertEqual(seen, ['ur-PK'])

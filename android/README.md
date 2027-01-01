@@ -50,6 +50,3 @@ No Gradle project, icon, or signing config is included yet.
 - Uses the deprecated `startActivityForResult` for simplicity; migrate
   to the Activity Result API when growing this into a full project.
 - No offline mode: chat needs internet and a valid Gemini key.
-
-## Privacy hardening (untested source)
-Before distribution configure the manifest application with android:allowBackup="false" and android:usesCleartextTraffic="false", and verify backup exclusions on target Android versions. Key deletion and save failure handling are implemented in the starter source; test them on-device. The system recognizer receives an offline preference, not a guarantee; an explicit warning precedes recording and the transcript is reviewed before sending to Gemini. Redirects are disabled. No mobile build or security claim is established.
