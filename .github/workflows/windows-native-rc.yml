@@ -100,7 +100,7 @@ jobs:
         if: hashFiles('omni-gui-preview.png') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: OMNI-RC4-GUI-window-preview
+          name: OMNI-RC5-GUI-window-preview
           path: omni-gui-preview.png
           retention-days: 14
       - name: Record executable signature status and package inventory

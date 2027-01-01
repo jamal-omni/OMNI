@@ -1,4 +1,4 @@
-"""Package only the tested, inventoried Windows RC4 and its notices."""
+"""Package only the tested, inventoried Windows RC5 and its notices."""
 from pathlib import Path
 import hashlib
 import json
@@ -9,7 +9,7 @@ root=Path(__file__).resolve().parents[1]
 dist=root/"dist"
 out=root/"publication"
 out.mkdir(exist_ok=True)
-file=out/"OMNI-Windows-x64-v0.1.1-rc.4-UNSIGNED-TESTING.zip"
+file=out/"OMNI-Windows-x64-v0.1.1-rc.5-UNSIGNED-TESTING.zip"
 sha=lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
 required={"OMNI.exe","OMNI.exe.sha256","authenticode.txt","build-dependencies.spdx.json","build-metadata.json","frozen-inventory.json","LICENSE","Python-LICENSE.txt","PRIVACY.md","requirements-windows-release.lock","TESTING-ONLY.md"}
 for name in required:
