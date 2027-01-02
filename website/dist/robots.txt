@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://omni-desktop-assistant.engr-ameena-3056.chatgpt.site/sitemap.xml

@@ -2,6 +2,11 @@
 
 A provider-flexible desktop assistant **prototype** with local commands and optional cloud text and voice. This development revision contains security hardening; it is not certified for sensitive or production workloads.
 
+Explore the [OMNI website and interactive demo](https://omni-desktop-assistant.engr-ameena-3056.chatgpt.site/) or browse its [source](website/). The demo runs locally in your browser. It does not connect to an AI provider or install the desktop app.
+
+> [!WARNING]
+> RC5 is for development and testing with synthetic data. The [published Windows RC3 preview](https://github.com/jamal-omni/OMNI/releases/tag/v0.1.1-rc.3) is an older unsigned build. Its [tested source](https://github.com/jamal-omni/OMNI/tree/3d10434b1084054d701ed5b0c7c8647a06542808) differs from this revision. Verify the complete ZIP and provenance before testing. Keep Windows protections enabled and avoid real credentials. The historical v0.1.0 downloads predate these fixes.
+
 ## Feature status
 
 | Feature | Status |
@@ -69,6 +74,8 @@ The legacy Google free-recognizer backend is disabled pending secure transport v
     python -m omni stream
 
 The CLI handles these local module commands in interactive mode as well. Voice supports the simple assistant router only. No model text is automatically executed as commands. Reminder, search and risky transaction placeholders do not perform the indicated action.
+
+Quote paths with spaces, for example `social "my metrics.csv"`. The CLI and local GUI treat a `social` command containing a CSV or JSON filename as a local import, even when cloud text is enabled. An ambiguous path produces usage guidance so a mistyped filename stays on the device. For general questions, omit the filename.
 
 ## Graphical desktop preview
 

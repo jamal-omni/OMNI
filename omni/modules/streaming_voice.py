@@ -113,11 +113,17 @@ def audio_chunk_message(pcm_bytes, sample_rate=SAMPLE_RATE):
 
 def frame_pcm_chunks(pcm_bytes, chunk_ms=100, sample_rate=SAMPLE_RATE):
     """Yield audio_chunk_message dicts of ~chunk_ms each (last may be short)."""
+    if not isinstance(pcm_bytes, (bytes, bytearray, memoryview)):
+        raise TypeError("pcm_bytes must be bytes-like raw PCM")
+    data = bytes(pcm_bytes)
+    if len(data) % 2:
+        raise ValueError("16-bit PCM must have an even byte length")
     if chunk_ms <= 0:
         raise ValueError("chunk_ms must be positive")
     step = int(sample_rate * 2 * chunk_ms / 1000)  # 16-bit mono = 2 bytes/sample
     step -= step % 2
-    data = bytes(pcm_bytes)
+    if not step:
+        raise ValueError("Chunk duration must fit at least one sample")
     for start in range(0, len(data), step):
         yield audio_chunk_message(data[start:start + step], sample_rate)
 
@@ -189,10 +195,17 @@ class GeminiLiveClient:
     def missing_requirements(self):
         return missing_requirements(env=self._env, importer=self._importer)
 
-    async def connect(self):
-        """Open the websocket and send the setup message; returns the socket."""
+    def _require_consent(self):
         if offline(self._env) or not self.allow_cloud:
             raise PermissionError("Streaming requires explicit cloud consent")
+
+    async def _send(self, ws, message):
+        self._require_consent()
+        await ws.send(json.dumps(message))
+
+    async def connect(self):
+        """Open the websocket and send the setup message; returns the socket."""
+        self._require_consent()
         if not get_api_key(self._env):
             raise RuntimeError("Gemini Live unavailable: GEMINI_API_KEY is not set")
         if self._connect_fn is None:
@@ -200,19 +213,24 @@ class GeminiLiveClient:
         ws = self._connect_fn(build_ws_url(self._env))
         if inspect.isawaitable(ws):
             ws = await ws
-        await ws.send(json.dumps(setup_message(
-            model=self.model, system_instruction=self.system_instruction)))
+        try:
+            await self._send(ws, setup_message(
+                model=self.model, system_instruction=self.system_instruction))
+        except BaseException:
+            # A failed or cancelled setup never transfers ownership to the caller.
+            await ws.close()
+            raise
         return ws
 
     async def send_pcm(self, ws, pcm_bytes, chunk_ms=100):
         sent = 0
         for frame in frame_pcm_chunks(pcm_bytes, chunk_ms=chunk_ms):
-            await ws.send(json.dumps(frame))
+            await self._send(ws, frame)
             sent += 1
         return sent
 
     async def send_text(self, ws, text):
-        await ws.send(json.dumps(text_message(text)))
+        await self._send(ws, text_message(text))
 
     async def events(self, ws):
         """Yield parse_server_message dicts until the socket closes."""

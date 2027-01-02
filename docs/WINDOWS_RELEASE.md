@@ -1,6 +1,8 @@
-# Windows 0.1.1 RC3 (unsigned testing candidate)
+# Windows 0.1.1 RC5 (unsigned testing candidate)
 
-This branch builds a native Windows x64 console EXE with pinned, hashed CPython 3.13 wheels with a hash-pinned security-patched CPython 3.13.18 runtime, including the patched PocketSphinx 5.1.1. Known vulnerable PocketSphinx releases are rejected. The release workflow uses an isolated GitHub-hosted Windows runner. It runs the offline test suite, builds a staged artifact, exercises the executable itself with synthetic inputs and checks bundled local voice decoding without opening the microphone. The artifact is accompanied by a build-wheel dependency inventory, SHA-256 checksum, third-party license texts, revision, and GitHub build provenance. These are not a complete inventory of native libraries or a Windows publisher signature.
+The Windows x64 executable opens the desktop GUI by default. Use `OMNI.exe --cli` for the interactive terminal. The native workflow pins CPython 3.13.18 and verifies the hashes of the runtime and wheels, including PocketSphinx 5.1.1.
+
+On the RC5 feature branch, the GitHub-hosted Windows runner runs the offline tests, builds the executable, checks commands with synthetic inputs and verifies bundled speech decoding without opening the microphone. It also checks that the GUI opens with no arguments and closes normally. The workflow records the build wheels, checksum, third-party notices, revision and GitHub build provenance. A complete native dependency inventory and Windows publisher signature require separate verification.
 
 ## Testing-only release gate
 
@@ -13,4 +15,4 @@ The maintainer has elected a no-cost unsigned testing prerelease. The public ZIP
 
 This candidate is not publicly trusted until Authenticode verification succeeds. Windows Defender/SmartScreen and publisher reputation are independent controls. Native Windows runner tests do not demonstrate physical microphone, macOS, iOS, Android, live provider or production readiness.
 
-RC1 used CPython 3.11.9 (last binary installer in that series), now outdated. Do not publish RC1. RC2 and RC3 pin the portable Windows x64 runtime from the Astral python-build-standalone release 20261215, with the archive SHA-256 verified before extraction.
+RC1 used CPython 3.11.9. Do not publish RC1. RC5 uses the portable Windows x64 runtime from the Astral python-build-standalone release 20261215 and verifies the archive SHA-256 before extraction.

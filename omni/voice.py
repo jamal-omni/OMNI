@@ -15,8 +15,10 @@ import subprocess
 import sys
 
 from .privacy import offline, child_env, request_json, model_id
+from .providers import valid_api_key
 
 WAKE_WORD = "omni"
+MAX_WAV_BYTES = 4 * 1024 * 1024
 INSTALL_HINT = ("Voice input needs the optional packages: "
                 "pip install -r requirements-voice.txt "
                 "(SpeechRecognition + PyAudio), plus a microphone.")
@@ -25,6 +27,18 @@ def get_language(env=None):
     """OMNI_LANGUAGE env: 'auto' (default) or e.g. en-US, ur-PK, ar-SA."""
     env = os.environ if env is None else env
     return (env.get('OMNI_LANGUAGE') or 'auto').strip() or 'auto'
+
+
+def _local_language(env=None):
+    language = get_language(env)
+    locale = "en-US" if language == "auto" else language
+    if not re.fullmatch(r"[a-z]{2,3}-[A-Z]{2}", locale):
+        raise ValueError("Invalid language")
+    return locale
+
+
+def _gemini_model(env):
+    return model_id(env.get("OMNI_GEMINI_MODEL", "gemini-flash-latest"))
 
 
 def detect_language(text):
@@ -141,8 +155,10 @@ def normalize_wav_bytes(wav_bytes, target_peak=28000, max_gain=12.0):
     """Amplify quiet 16-bit WAV toward target_peak; upsample <16kHz to 16kHz.
 
     Handles 8 kHz Bluetooth headset audio gracefully instead of crashing.
-    Returns WAV bytes (original on any parse problem).
+    Returns the original bytes on a parse error or None for oversized audio.
     """
+    if len(wav_bytes) > MAX_WAV_BYTES:
+        return None
     try:
         with wave.open(io.BytesIO(wav_bytes), 'rb') as w:
             channels, width, rate = w.getnchannels(), w.getsampwidth(), w.getframerate()
@@ -155,6 +171,9 @@ def normalize_wav_bytes(wav_bytes, target_peak=28000, max_gain=12.0):
                                         for i in range(0, len(samples)-channels+1, channels)])
             channels = 1
         if rate < 16000 and rate > 0:  # linear upsample (e.g. 8kHz headset)
+            # Account for the 44-byte PCM header before allocating the result.
+            if 44 + 2 * (len(samples) * 16000 // rate) > MAX_WAV_BYTES:
+                return None
             ratio = 16000 / rate; out = array.array('h')
             for i in range(int(len(samples)*ratio)):
                 pos = i / ratio; lo = int(pos); hi = min(lo+1, len(samples)-1)
@@ -182,9 +201,9 @@ def transcribe_gemini(wav_bytes, env=None, _opener=None, *, allow_cloud=False):
     """Transcribe WAV with Gemini; key only from GEMINI_API_KEY env."""
     env = os.environ if env is None else env
     key = env.get('GEMINI_API_KEY', '')
-    if not key or not allow_cloud or offline(env):
+    if not valid_api_key(key) or not allow_cloud or offline(env) or len(wav_bytes) > MAX_WAV_BYTES:
         return None
-    model = model_id(env.get('OMNI_GEMINI_MODEL', 'gemini-flash-latest'))
+    model = _gemini_model(env)
     body = json.dumps({'contents': [{'parts': [
         {'text': TRANSCRIBE_PROMPT},
         {'inline_data': {'mime_type': 'audio/wav',
@@ -193,7 +212,9 @@ def transcribe_gemini(wav_bytes, env=None, _opener=None, *, allow_cloud=False):
         f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
         data=body, headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
     data = request_json(req, "gemini", env=env, opener=_opener)
-    return data['candidates'][0]['content']['parts'][0]['text'].strip()
+    parts = data["candidates"][0]["content"]["parts"]
+    text = "".join(part["text"] for part in parts if "text" in part and not part.get("thought"))
+    return text.strip() or None
 
 
 def transcribe_audio(wav_bytes, recognizer=None, sr_module=None, env=None,
@@ -205,11 +226,11 @@ def transcribe_audio(wav_bytes, recognizer=None, sr_module=None, env=None,
         raise ValueError("Unknown transcription backend")
     if backend!="local" and (offline(env) or not allow_cloud):
         return None
-    if len(wav_bytes)>4*1024*1024:
-        return None
     normalized = normalize_wav_bytes(wav_bytes)
+    if not normalized or len(normalized) > MAX_WAV_BYTES:
+        return None
     if backend=="gemini":
-        if not env.get("GEMINI_API_KEY"): return None
+        if not valid_api_key(env.get("GEMINI_API_KEY")): return None
         try:
             if gemini_fn: return gemini_fn(normalized, env=env)
             return transcribe_gemini(normalized, env=env, allow_cloud=True)
@@ -221,13 +242,8 @@ def transcribe_audio(wav_bytes, recognizer=None, sr_module=None, env=None,
     if recognizer is None or sr_module is None: return None
     frames, rate, width = _wav_params(normalized)
     audio = sr_module.AudioData(frames, rate, width)
-    lang = get_language(env)
-    if backend=="local":
-        if not safe_sphinx(): raise RuntimeError("Patched local recognizer required")
-        locale="en-US" if lang=="auto" else lang
-        if not re.fullmatch(r"[a-z]{2,3}-[A-Z]{2}",locale): raise ValueError("Invalid language")
-        return recognizer.recognize_sphinx(audio, language=locale)
-    return None
+    if not safe_sphinx(): raise RuntimeError("Patched local recognizer required")
+    return recognizer.recognize_sphinx(audio, language=_local_language(env))
 
 
 def safe_sphinx():
@@ -268,8 +284,8 @@ def native_self_test(fixture_path=None):
         print("PASS: bundled offline recognition, silence fixture; microphone not activated")
         if fixture_path is not None:
             with open(fixture_path, "rb") as source:
-                fixture=source.read(4*1024*1024+1)
-            if len(fixture)>4*1024*1024:
+                fixture=source.read(MAX_WAV_BYTES+1)
+            if len(fixture)>MAX_WAV_BYTES:
                 raise ValueError("Oversized self-test fixture")
             result=transcribe_audio(fixture, recognizer=rec, sr_module=sr,
                                     env={"OMNI_LANGUAGE":"en-US","OMNI_OFFLINE":"1"})
@@ -284,27 +300,46 @@ def native_self_test(fixture_path=None):
         return 1
 
 
+def _recording_ready(backend, allow_cloud):
+    """Validate the intended recognizer before requesting microphone access."""
+    try:
+        if backend == "local":
+            _local_language()
+            if not safe_sphinx():
+                print("Local speech needs PocketSphinx 5.1.1+ and trusted bundled language models; typing still works.")
+                return False
+            return True
+        if backend == "gemini" and allow_cloud and not offline():
+            _gemini_model(os.environ)
+            if valid_api_key(os.environ.get("GEMINI_API_KEY")):
+                return True
+    except ValueError:
+        print("Check the speech recognition language or model setting.")
+        return False
+    print("Speech backend unavailable. Check the selection, consent, offline mode and key.")
+    return False
+
+
 def listen(timeout=8, phrase_time_limit=10, *, backend="local", allow_cloud=False):
     """Record one activated command; callers must provide activation/consent."""
-    if backend == "google": return None
-    if backend != "local" and (offline() or not allow_cloud):
+    for duration in (timeout, phrase_time_limit):
+        if type(duration) not in (int, float) or not 0 < duration < float("inf"):
+            raise ValueError("Recording durations must be positive and finite")
+    if not _recording_ready(backend, allow_cloud):
         return None
     try:
         import speech_recognition as sr  # type: ignore
     except Exception:
         print(INSTALL_HINT)
         return None
-    if backend=="local" and not safe_sphinx():
-        print("Local speech needs PocketSphinx 5.1.1+ and trusted bundled language models; typing still works.")
-        return None
-    recognizer = configure_recognizer(sr.Recognizer())
     try:
+        recognizer = configure_recognizer(sr.Recognizer())
         with sr.Microphone() as source:
             print('Listening...')
             recognizer.adjust_for_ambient_noise(source, duration=0.5)
             audio = recognizer.listen(source, timeout=timeout,
                                       phrase_time_limit=phrase_time_limit)
-    except Exception as exc:
+    except Exception:
         print('Could not listen. Check microphone permission/device.')
         return None
     try:

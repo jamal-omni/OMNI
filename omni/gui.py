@@ -2,17 +2,16 @@
 import io
 from contextlib import redirect_stdout, redirect_stderr
 import queue
-import shlex
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog, simpledialog
+from tkinter import ttk, messagebox, filedialog, simpledialog, font as tkfont
 
 from . import __version__, voice
 from .assistant import Omni
 from .privacy import offline, HOSTS
-from .providers import PLUGINS, get_provider
-from .modules.cli import run_module_command
+from .providers import PLUGINS, get_provider, valid_api_key
+from .modules.cli import parse_module_command, run_module_command
 
 BG = '#101927'
 PANEL = '#182637'
@@ -21,16 +20,26 @@ INK = '#EDF5FD'
 MUTED = '#A8BED3'
 ACCENT = '#5BE1D5'
 BORDER = '#354B63'
-FONT = ('Segoe UI', 10)
+
+
+def _local_input(command):
+    text = command.strip()
+    if not text:
+        raise ValueError('Enter a command.')
+    if len(text) > 32000:
+        raise ValueError('Command too long.')
+    try:
+        return text, parse_module_command(text)
+    except ValueError as exc:
+        raise ValueError('Invalid command quoting.') from exc
 
 
 def local_reply(command, assistant):
     """Use the existing local command router and module dispatcher, never a shell."""
-    text=command.strip()
-    if not text: return 'Enter a command.'
-    if len(text)>32000: return 'Command too long.'
-    try: words=shlex.split(text, posix=True)
-    except ValueError: return 'Invalid command quoting.'
+    try:
+        text, words = _local_input(command)
+    except ValueError as exc:
+        return str(exc)
     return local_words(words, assistant, original=text)
 
 
@@ -80,15 +89,40 @@ class Desktop:
         self.status=tk.StringVar(value='Ready · Local mode')
         self.provider=tk.StringVar(value='gemini')
         self.plugin_status=tk.StringVar(); self.session_keys={}
+        self._fonts = {}
+        self._font_scale = self._scale(w, h)
         self.build(); self.refresh_plugin()
+        self.root.bind('<Configure>', self._resize)
         self.add('OMNI', 'Welcome. Click a quick action, type a local command, or record one voice command.\nLocal mode supports built-in commands, not a full offline AI model. Cloud text is optional and requires explicit consent.')
         self.root.after(80,self.drain)
 
+    def _scale(self, width, height):
+        # Respect the display scale up to the space available for the full control set.
+        maximum = min(width / 800, height / 590) * (96 / 72)
+        return min(float(self.root.tk.call('tk', 'scaling')), maximum)
+
+    def _font(self, size=10, bold=False):
+        key = (size, bold)
+        if key not in self._fonts:
+            self._fonts[key] = tkfont.Font(
+                root=self.root, family='Segoe UI', size=-round(size * self._font_scale),
+                weight='bold' if bold else 'normal')
+        return self._fonts[key]
+
+    def _resize(self, event):
+        if event.widget is not self.root:
+            return
+        self._font_scale = self._scale(event.width, event.height)
+        for (size, _), font in self._fonts.items():
+            pixels = -round(size * self._font_scale)
+            if font.cget('size') != pixels:
+                font.configure(size=pixels)
+
     def label(self, parent, text, *, size=10, fg=INK, bg=PANEL, bold=False, **kw):
-        return tk.Label(parent,text=text,font=('Segoe UI',size,'bold' if bold else 'normal'),fg=fg,bg=bg,anchor='w',**kw)
+        return tk.Label(parent,text=text,font=self._font(size,bold),fg=fg,bg=bg,anchor='w',**kw)
 
     def button(self, parent, text, action, *, primary=False, width=None):
-        b=tk.Button(parent,text=text,command=action,font=('Segoe UI',10,'bold' if primary else 'normal'),
+        b=tk.Button(parent,text=text,command=action,font=self._font(10,primary),
                     bg=ACCENT if primary else CARD,fg=BG if primary else INK,
                     activebackground='#9DEFE4' if primary else BORDER,activeforeground=BG if primary else INK,
                     relief='flat',borderwidth=0,highlightthickness=1,highlightbackground=BORDER,
@@ -98,11 +132,11 @@ class Desktop:
     def build(self):
         self.root.grid_columnconfigure(0,weight=1); self.root.grid_rowconfigure(1,weight=1)
         header=tk.Frame(self.root,bg=BG,padx=22,pady=12); header.grid(row=0,column=0,sticky='ew')
-        tk.Label(header,text='◉',font=('Segoe UI',26,'bold'),fg=ACCENT,bg=BG).pack(side='left',padx=(0,14))
+        tk.Label(header,text='◉',font=self._font(26,True),fg=ACCENT,bg=BG).pack(side='left',padx=(0,14))
         title=tk.Frame(header,bg=BG); title.pack(side='left')
         self.label(title,'OMNI',size=23,bg=BG,bold=True).pack(anchor='w')
         self.label(title,'ONE MIND · MANY INSTRUMENTS',size=9,fg=MUTED,bg=BG).pack(anchor='w')
-        tk.Label(header,text='TESTING PREVIEW  '+__version__,fg=ACCENT,bg=CARD,font=('Segoe UI',10,'bold'),padx=12,pady=9).pack(side='right')
+        tk.Label(header,text='TESTING PREVIEW  '+__version__,fg=ACCENT,bg=CARD,font=self._font(10,True),padx=12,pady=9).pack(side='right')
         wrap=tk.Frame(self.root,bg=BG,padx=20,pady=0); wrap.grid(row=1,column=0,sticky='nsew')
         sidebar=tk.Frame(wrap,bg=PANEL,padx=12,pady=10,width=220); sidebar.pack(side='left',fill='y',padx=(0,14))
         self.label(sidebar,'QUICK ACTIONS',size=10,fg=ACCENT,bold=True).pack(fill='x',pady=(0,10))
@@ -119,14 +153,14 @@ class Desktop:
         self.label(main,'LOCAL FIRST  ·  No automatic cloud requests  ·  Microphone off until selected',size=9,fg=MUTED,wraplength=530).grid(row=1,column=0,sticky='ew',pady=(0,5))
         pane=tk.Frame(main,bg=BG,highlightthickness=1,highlightbackground=BORDER); pane.grid(row=2,column=0,sticky='nsew')
         scroll=ttk.Scrollbar(pane);scroll.pack(side='right',fill='y')
-        self.transcript=tk.Text(pane,height=7,width=32,wrap='word',bg=BG,fg=INK,font=FONT,bd=0,padx=14,pady=12,insertbackground=INK,yscrollcommand=scroll.set,state='disabled',highlightthickness=0)
+        self.transcript=tk.Text(pane,height=7,width=32,wrap='word',bg=BG,fg=INK,font=self._font(),bd=0,padx=14,pady=12,insertbackground=INK,yscrollcommand=scroll.set,state='disabled',highlightthickness=0)
         self.transcript.pack(side='left',fill='both',expand=True);scroll.configure(command=self.transcript.yview)
-        self.transcript.tag_config('OMNI',foreground=ACCENT,font=('Segoe UI',10,'bold'))
-        self.transcript.tag_config('You',foreground='#A5C7FF',font=('Segoe UI',10,'bold'))
-        self.transcript.tag_config('System',foreground='#FFCF89',font=('Segoe UI',10,'bold'))
+        self.transcript.tag_config('OMNI',foreground=ACCENT,font=self._font(10,True))
+        self.transcript.tag_config('You',foreground='#A5C7FF',font=self._font(10,True))
+        self.transcript.tag_config('System',foreground='#FFCF89',font=self._font(10,True))
         self.transcript.tag_config('body',foreground=INK,spacing1=2,spacing3=11)
         self.label(main,'Type a command or use the microphone',fg=MUTED,size=10).grid(row=3,column=0,sticky='ew',pady=(8,4))
-        self.compose=tk.Text(main,height=2,width=32,wrap='word',bg=CARD,fg=INK,insertbackground=INK,font=FONT,bd=0,padx=10,pady=8,highlightbackground=BORDER,highlightthickness=1)
+        self.compose=tk.Text(main,height=2,width=32,wrap='word',bg=CARD,fg=INK,insertbackground=INK,font=self._font(),bd=0,padx=10,pady=8,highlightbackground=BORDER,highlightthickness=1)
         self.compose.grid(row=4,column=0,sticky='ew');self.compose.bind('<Control-Return>',lambda e:(self.send_local(),'break')[1])
         self.compose.bind('<Tab>',lambda e:(e.widget.tk_focusNext().focus_set(),'break')[1])
         self.compose.bind('<Shift-Tab>',lambda e:(e.widget.tk_focusPrev().focus_set(),'break')[1])
@@ -137,13 +171,13 @@ class Desktop:
         self.send=self.button(row,'Send local',self.send_local,primary=True);self.send.pack(side='right')
         opts=tk.Frame(main,bg=PANEL);opts.grid(row=6,column=0,sticky='ew',pady=2)
         self.label(opts,'AI plugin:',fg=MUTED,size=9).pack(side='left',padx=(0,5))
-        self.combo=ttk.Combobox(opts,textvariable=self.provider,values=tuple(PLUGINS),state='readonly',width=7);self.combo.pack(side='left'); self.combo.bind('<<ComboboxSelected>>',lambda e:self.refresh_plugin())
+        self.combo=ttk.Combobox(opts,textvariable=self.provider,values=tuple(PLUGINS),state='readonly',width=7,font=self._font());self.combo.pack(side='left'); self.combo.bind('<<ComboboxSelected>>',lambda e:self.refresh_plugin())
         self.button(opts,'Set up',self.plugin_setup).pack(side='left',padx=4)
         self.cloud_button=self.button(opts,'Ask cloud…',self.send_cloud);self.cloud_button.pack(side='right')
-        tk.Label(main,textvariable=self.plugin_status,fg=MUTED,bg=PANEL,font=('Segoe UI',9),anchor='w').grid(row=7,column=0,sticky='ew')
+        tk.Label(main,textvariable=self.plugin_status,fg=MUTED,bg=PANEL,font=self._font(9),anchor='w').grid(row=7,column=0,sticky='ew')
         bottom=tk.Frame(self.root,bg=BG,padx=22,pady=7);bottom.grid(row=2,column=0,sticky='ew')
-        tk.Label(bottom,textvariable=self.status,fg=ACCENT,bg=BG,font=('Segoe UI',10,'bold'),anchor='w').pack(side='left')
-        tk.Label(bottom,text='Testing only · No sensitive or production data',fg=MUTED,bg=BG,font=('Segoe UI',9)).pack(side='right')
+        tk.Label(bottom,textvariable=self.status,fg=ACCENT,bg=BG,font=self._font(10,True),anchor='w').pack(side='left')
+        tk.Label(bottom,text='Testing only · No sensitive or production data',fg=MUTED,bg=BG,font=self._font(9)).pack(side='right')
         self.compose.focus_set()
 
     def add(self, who, text):
@@ -189,14 +223,20 @@ class Desktop:
         self.root.after(80,self.drain)
 
     def submit_local(self,command):
-        if not command.strip() or self.busy:return
-        self.add('You',command);self.start('reply',lambda:local_reply(command,self.assistant),'Working · Local mode')
+        if not command.strip() or self.busy:
+            return False
+        try:
+            text, words = _local_input(command)
+        except ValueError as exc:
+            self.add('System', str(exc))
+            return False
+        self.add('You', text)
+        return self.start('reply', lambda: local_words(words, self.assistant, original=text),
+                          'Working · Local mode')
 
     def send_local(self):
-        if self.busy:return
-        command=self.text()
-        if not command:return
-        self.fill('');self.submit_local(command)
+        if self.submit_local(self.text()):
+            self.fill('')
 
     def refresh_plugin(self):
         provider=self.provider.get()
@@ -214,9 +254,9 @@ class Desktop:
         answer=messagebox.askyesnocancel(label+' setup',f'Get your own API key from {url} (API billing may be separate from a chat subscription).\n\nYes: enter a masked key for this session only.\nNo: forget the session key (an environment key, if set, is unchanged).\nCancel: keep current settings.\n\nEnvironment alternative: {env}; model override: {model}.',parent=self.root)
         if answer is True:
             key=simpledialog.askstring(label,'API key (memory only; not saved):',show='*',parent=self.root)
-            if key is not None and key.strip() and len(key)<4096 and not any(c.isspace() for c in key.strip()):
-                self.session_keys[name]=key.strip()
-            elif key is not None:messagebox.showwarning(label,'Key not saved. Enter one nonempty key without spaces.',parent=self.root)
+            if valid_api_key(key):
+                self.session_keys[name]=key
+            elif key is not None:messagebox.showwarning(label,'Key not saved. Enter a visible ASCII key without spaces.',parent=self.root)
         elif answer is False:self.session_keys.pop(name,None)
         self.refresh_plugin()
     def send_cloud(self):

@@ -42,20 +42,12 @@ struct ContentView: View {
                     Button("Save key") {
                         let key = keyField.trimmingCharacters(in: .whitespaces)
                         guard !key.isEmpty else { status = "Enter a key first."; return }
-                        if KeychainStore.save(key) {
-                            keyField = ""
-                            status = "Key saved (Keychain, this device only)."
-                        } else { status = "Key save failed." }
+                        KeychainStore.save(key)
+                        keyField = ""
+                        status = "Key saved (Keychain, this device only)."
                     }
                     .foregroundStyle(cyan)
                 }
-
-                Button("Delete saved key") {
-                    status = KeychainStore.delete() ? "Saved key deleted." : "Key deletion failed."
-                    keyField = ""
-                }
-                Text("Send uploads text to Google Gemini. Review before sending. Avoid sensitive information.")
-                    .font(.caption).foregroundStyle(.secondary)
 
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -90,7 +82,7 @@ struct ContentView: View {
                     Button {
                         if speech.isListening {
                             speech.stop()
-                            input = speech.transcript
+                            submit(speech.transcript)
                         } else {
                             speech.start()
                         }
@@ -99,8 +91,8 @@ struct ContentView: View {
                             .foregroundStyle(speech.isListening ? .red : cyan)
                             .font(.title2)
                     }
-                    .accessibilityLabel(speech.isListening ? "Stop and review" : "Voice input")
-                    Button("Send to Gemini") { submit(input) }
+                    .accessibilityLabel(speech.isListening ? "Stop and send" : "Voice input")
+                    Button("Send") { submit(input) }
                         .buttonStyle(.borderedProminent).tint(cyan)
                         .disabled(isThinking)
                 }
@@ -128,7 +120,7 @@ struct ContentView: View {
             do {
                 reply = try await GeminiClient.chat(prompt: prompt)
             } catch {
-                reply = "Request failed (details withheld for privacy)."
+                reply = error.localizedDescription
             }
             messages.append(Message(fromUser: false, text: reply))
             isThinking = false

@@ -28,7 +28,11 @@ def main(argv=None):
         return gui_self_test() if a.gui_self_test else gui_main()
     if a.self_test_wav and not a.self_test: p.error("--self-test-wav requires --self-test")
     if a.self_test: return voice.native_self_test(a.self_test_wav)
-    omni=Omni(provider=a.provider,allow_cloud=a.allow_cloud)
+    try:
+        omni = Omni(provider=a.provider, allow_cloud=a.allow_cloud)
+    except ValueError:
+        print("Invalid provider model configuration. Check the model identifier.", file=sys.stderr)
+        return 2
     if a.allow_cloud and omni.provider.name!="local": print(f"Cloud text destination: {omni.provider.name}; avoid sensitive information.",file=sys.stderr)
     if a.voice or a.command==["voice"]:
         if a.stt!="local":
@@ -38,8 +42,11 @@ def main(argv=None):
         voice.voice_loop(omni,backend=a.stt,allow_cloud=a.allow_cloud and omni.provider.name!="local"); return 0
     if a.command and a.command[0]=="say":
         text=" ".join(a.command[1:]) or "OMNI voice test. I am online."
-        voice.speak(text); return 0
-    from .modules.cli import run_module_command
+        if not voice.speak(text):
+            print("Speech output is unavailable.", file=sys.stderr)
+            return 1
+        return 0
+    from .modules.cli import parse_module_command, run_module_command
     if a.command:
         rc = run_module_command(a.command)
         if rc is not None: return rc
@@ -50,8 +57,7 @@ def main(argv=None):
         except (EOFError,KeyboardInterrupt): print(); return 0
         if line.lower() in ("quit","exit"): return 0
         if line:
-            import shlex
-            try: parts=shlex.split(line, posix=sys.platform!="win")
+            try: parts=parse_module_command(line)
             except ValueError: print("Invalid command quoting."); continue
             if run_module_command(parts) is None: print(omni.handle(line))
 if __name__=="__main__": sys.exit(main())

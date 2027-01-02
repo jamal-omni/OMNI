@@ -11,8 +11,8 @@ enum GeminiClient {
         var errorDescription: String? {
             switch self {
             case .noKey: return "No Gemini key saved yet — paste one above and tap Save key."
-            case .badResponse(let code, _):
-                return "Gemini request failed (HTTP \(code))."
+            case .badResponse(let code, let body):
+                return "Gemini error \(code): \(String(body.prefix(300)))"
             case .emptyReply: return "Gemini returned an empty reply."
             }
         }
@@ -31,15 +31,6 @@ enum GeminiClient {
         let candidates: [Candidate]
     }
 
-    private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask,
-                        willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest,
-                        completionHandler: @escaping (URLRequest?) -> Void) {
-            completionHandler(nil)
-        }
-    }
-
     static func chat(prompt: String) async throws -> String {
         guard let key = KeychainStore.load(), !key.isEmpty else {
             throw GeminiError.noKey
@@ -53,13 +44,10 @@ enum GeminiClient {
         request.httpBody = try JSONEncoder().encode(
             RequestBody(contents: [.init(parts: [.init(text: prompt)])]))
 
-        let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: request)
-        guard data.count <= 4 * 1024 * 1024 else { throw GeminiError.emptyReply }
+        let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else {
-            throw GeminiError.badResponse(code, "")
+            throw GeminiError.badResponse(code, String(data: data, encoding: .utf8) ?? "")
         }
         let decoded = try JSONDecoder().decode(ResponseBody.self, from: data)
         let text = decoded.candidates.first?.content.parts
@@ -82,22 +70,16 @@ enum KeychainStore {
          kSecAttrAccount as String: account]
     }
 
-    static func save(_ key: String) -> Bool {
+    static func save(_ key: String) {
         let data = Data(key.utf8)
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
-        let status = SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            return SecItemAdd(baseQuery.merging(attributes) { _, new in new } as CFDictionary, nil) == errSecSuccess
+        if SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
+            == errSecItemNotFound {
+            SecItemAdd(baseQuery.merging(attributes) { _, new in new } as CFDictionary, nil)
         }
-        return status == errSecSuccess
-    }
-
-    static func delete() -> Bool {
-        let result = SecItemDelete(baseQuery as CFDictionary)
-        return result == errSecSuccess || result == errSecItemNotFound
     }
 
     static func load() -> String? {

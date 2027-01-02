@@ -8,6 +8,13 @@ import stat
 import tempfile
 LIMIT=8*1024*1024
 
+def rows_for(data, key):
+    """Validate a collection before allowing a read-modify-write operation."""
+    rows = data.get(key) if isinstance(data, dict) else data
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError(f"Invalid {key} collection")
+    return rows
+
 def read_json(path):
     p=Path(path)
     if p.is_symlink() or p.parent.is_symlink(): raise ValueError("Unsafe storage path")

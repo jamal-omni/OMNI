@@ -10,9 +10,13 @@ SPECIALIST=("You are OMNI's social and finance specialist (Grok). Give analysis 
 class Omni:
     def __init__(self, provider=None, approve=None, *, allow_cloud=False, credential=None):
         from .privacy import offline
-        self.provider=get_provider(provider, credential=credential) if credential is not None and allow_cloud else get_provider(provider); self.tools=default_registry(); self.approve=approve
-        self.allow_cloud=bool(allow_cloud and not offline() and self.provider.name!="local")
-        if not self.allow_cloud: self.provider=get_provider("local")
+        if allow_cloud and not offline():
+            self.provider = get_provider(provider, credential=credential)
+        else:
+            self.provider = get_provider("local")
+        self.allow_cloud = self.provider.name != "local"
+        self.tools = default_registry()
+        self.approve = approve
     def _brain(self,text,force_specialist=False):
         if self.provider.name=="local": return self.provider.chat(text)
         prompt= SPECIALIST if self.provider.name=="grok" and (force_specialist or SOCIAL_FINANCE.search(text)) else "Reply in the same language as the user. User: "

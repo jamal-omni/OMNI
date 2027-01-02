@@ -41,10 +41,17 @@ def _open_app(name=""):
         subprocess.Popen([str(app)], shell=False, env=child_env())
         return f"Opening {name}..."
     except (OSError, ValueError): return "Could not open the trusted application."
-_notes=[]
-def _note(text=""):
-    if text: _notes.append(text)
-    return f"Notes ({len(_notes)}): " + ("; ".join(_notes) if _notes else "none")
+def _session_notes():
+    """Create a private, in-memory notepad for one assistant registry."""
+    notes = ()
+
+    def note(text=""):
+        nonlocal notes
+        if text:
+            notes = (*notes, text)
+        return f"Notes ({len(notes)}): " + ("; ".join(notes) if notes else "none")
+
+    return note
 def _reminder(text="",when=""): return f"Reminder not scheduled: '{text}' at {when or 'unspecified time'} (connect a scheduler to activate)."
 def _web_search(query=""): return f"Web search stub for '{query}' (connect Gemini Search grounding or Grok X Search to activate)."
 def default_registry():
@@ -52,7 +59,7 @@ def default_registry():
     r.register("time",_time,"Current date and time")
     r.register("system_info",_sysinfo,"OS / machine / Python info")
     r.register("open_app",_open_app,"Open an application by name")
-    r.register("note",_note,"Add/list quick notes")
+    r.register("note",_session_notes(),"Add/list quick notes")
     r.register("reminder",_reminder,"Reminder stub")
     r.register("web_search",_web_search,"Web search stub")
     # Risky placeholders: registered so the gate is visible; never auto-run.

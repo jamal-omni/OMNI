@@ -13,9 +13,9 @@ Development patch; scope is the independent OMNI security/privacy audit. Do not 
 | 07 | Unknown tools default blocked, placeholders never execute, sensitive voice commands cancelled | Full typed capability schema and one-use authenticated approval before introducing real action tools |
 | 08 | Mandatory verified STARTTLS and exact immutable approval preview | Real SMTP integration, OAuth, certificate-failure tests against disposable server, authenticated UI |
 | 09 | No implicit dependency installs; pinned direct voice dependencies; sanitized launch env; cross-platform CI definition | Platform lockfiles with hashes, secret/dependency scanning, SBOM, signing, provenance and OS vault |
-| 10 | Fixed HTTPS destination, no redirects, bounded responses, no raw provider errors; live networking disabled | Actual provider testing; mobile response limit before full allocation on iOS |
+| 10 | Fixed HTTPS destinations, no redirects, bounded responses, generic provider errors, cloud disabled by default | Live provider testing and separate review of mobile clients |
 | 11 | Explicit privacy notice and cloud consent, no automatic provider switching | Applicable account-specific terms/legal review, redaction, data deletion UI |
-| 12 | Mobile key save/delete status, review speech before cloud send, on-device iOS STT, remote speech warning on Android, redirect restrictions | Native IDE builds, actual devices, complete projects, manifest/backup/ATS configuration |
+| 12 | Mobile starters are outside the RC5 desktop changes | Verify key handling, review speech before upload, check on-device recognition and remote speech warnings, restrict redirects and test native builds on actual devices |
 | 13 | Honest feature-status matrix, no claimed real-time data or autonomous operation | Implement verified read-only data connectors before higher-risk automation |
 | 14 | False-success placeholders removed, local terminal module dispatch consistent | Unified typed UI/voice dispatcher, real scheduler, explicit status model |
 | 15 | Generic awaitables handled; malformed frame handling; real streaming and default always-listening disabled | Secure actual WebSocket lifecycle, mic/speaker and cancellation tests |

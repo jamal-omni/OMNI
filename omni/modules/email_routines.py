@@ -5,7 +5,7 @@ Stdlib-only and offline-testable. Nothing here sends mail by default:
 ``config`` dict supplied by the caller (credentials are never stored here).
 """
 from __future__ import annotations
-from omni.storage import read_json, write_json
+from omni.storage import read_json, rows_for, write_json
 
 import json
 import os
@@ -65,6 +65,12 @@ class DraftReply:
     in_reply_to: str = ""
 
 
+def _html_text(text):
+    text = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", text)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)
+    return re.sub(r"[ \t]+", " ", text).strip()
+
+
 def _body_of(msg) -> str:
     if msg.is_multipart():
         plain, html = [], []
@@ -79,17 +85,13 @@ def _body_of(msg) -> str:
             (plain if part.get_content_subtype() == "plain" else html).append(text)
         if plain:
             return "\n".join(plain).strip()
-        text = "\n".join(html)
-        text = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", text)
-        text = re.sub(r"(?s)<[^>]+>", " ", text)
-        return re.sub(r"[ \t]+", " ", text).strip()
+        return _html_text("\n".join(html))
     try:
-        return str(msg.get_content()).strip()
+        text = str(msg.get_content()).strip()
     except Exception:
         payload = msg.get_payload(decode=True)
-        if payload:
-            return payload.decode("utf-8", "replace").strip()
-        return str(msg.get_payload() or "").strip()
+        text = (payload.decode("utf-8", "replace") if payload else str(msg.get_payload() or "")).strip()
+    return _html_text(text) if msg.get_content_type() == "text/html" else text
 
 
 def parse_email(raw) -> ParsedEmail:
@@ -100,9 +102,9 @@ def parse_email(raw) -> ParsedEmail:
         msg = Parser(policy=policy.default).parsestr(str(raw))
     headers = {k.lower(): str(v) for k, v in msg.items()}
     if not headers:  # bare text, no header block
-        return ParsedEmail(body=str(raw).strip())
-    recipients = [a.strip() for a in
-                  re.split(r",(?![^<]*>)", headers.get("to", "")) if a.strip()]
+        text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+        return ParsedEmail(body=text.strip())
+    recipients = [str(a) for h in msg.get_all("to", []) for a in h.addresses]
     return ParsedEmail(sender=headers.get("from", ""), recipients=recipients,
                        subject=headers.get("subject", ""),
                        date=headers.get("date", ""), body=_body_of(msg),
@@ -233,18 +235,22 @@ class Routine:
     last_run: str = None  # ISO datetime of last completed run
 
     def __post_init__(self):
-        if not str(self.name).strip():
+        if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("routine name must not be empty")
         if not str(self.schedule).strip():
             raise ValueError("routine schedule must not be empty")
-        self.steps = [str(s) for s in (self.steps or [])]
+        if not isinstance(self.steps, (list, tuple)) or not isinstance(self.enabled, bool):
+            raise ValueError("Invalid routine steps or enabled flag")
+        if self.last_run is not None:
+            _parse_iso(self.last_run)
+        self.steps = [str(s) for s in self.steps]
         parse_schedule(self.schedule)  # validate early
 
     @classmethod
     def from_dict(cls, data: dict) -> "Routine":
-        return cls(name=data["name"], schedule=data["schedule"],
+        return cls(name=data.get("name"), schedule=data.get("schedule"),
                    steps=data.get("steps", []),
-                   enabled=bool(data.get("enabled", True)),
+                   enabled=data.get("enabled", True),
                    last_run=data.get("last_run"))
 
     def to_dict(self) -> dict:
@@ -297,9 +303,10 @@ def next_run(routine: Routine, now: datetime = None):
     now = now or datetime.now()
     spec = parse_schedule(routine.schedule)
     if spec["kind"] == "interval":
-        base = _parse_iso(routine.last_run) or now
-        nxt = base + timedelta(minutes=spec["minutes"])
-        return nxt if nxt > now else now + timedelta(minutes=spec["minutes"])
+        base = _parse_iso(routine.last_run, now) or now
+        interval = timedelta(minutes=spec["minutes"])
+        periods = max(1, (now - base) // interval + 1)
+        return base + periods * interval
     for offset in range(8):
         day = (now + timedelta(days=offset)).date()
         cand = datetime.combine(day, spec["time"], tzinfo=now.tzinfo)
@@ -308,13 +315,16 @@ def next_run(routine: Routine, now: datetime = None):
     return None  # unreachable for valid specs
 
 
-def _parse_iso(value):
-    if not value:
+def _parse_iso(value, now=None):
+    """Naive timestamps represent local wall time, as written by mark_run."""
+    if value is None:
         return None
-    try:
-        return datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
+    last = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if now is not None and (last.tzinfo is None) != (now.tzinfo is None):
+        if now.tzinfo is None:
+            return last.astimezone().replace(tzinfo=None)
+        return last.astimezone(now.tzinfo)
+    return last
 
 
 def is_due(routine: Routine, now: datetime = None) -> bool:
@@ -323,7 +333,7 @@ def is_due(routine: Routine, now: datetime = None) -> bool:
         return False
     now = now or datetime.now()
     spec = parse_schedule(routine.schedule)
-    last = _parse_iso(routine.last_run)
+    last = _parse_iso(routine.last_run, now)
     if spec["kind"] == "interval":
         return last is None or (now - last) >= timedelta(minutes=spec["minutes"])
     for offset in range(8):  # most recent scheduled slot <= now
@@ -352,7 +362,7 @@ class RoutineStore:
         if not self.path.exists():
             return []
         data = read_json(self.path)
-        rows = data.get("routines", []) if isinstance(data, dict) else data
+        rows = rows_for(data, "routines")
         return [Routine.from_dict(r) for r in rows]
 
     def save(self, routines) -> None:
