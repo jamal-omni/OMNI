@@ -1,35 +1,11 @@
-"""OMNI streaming voice: Gemini Live websocket client + wake-word loop.
-
-What this is
-------------
-* A small, dependency-optional client *structure* for the Gemini Live
-  (BidiGenerateContent) websocket API: setup message, 16 kHz 16-bit PCM
-  audio framing (base64 ``realtimeInput`` chunks), text turns, and
-  defensive parsing of server messages.
-* An always-listening wake-word loop that polls an injectable ``listen``
-  callable, detects "omni", and dispatches the following command.
-* A fallback path to the existing turn-based loop in ``omni.voice``
-  whenever streaming is unavailable or fails.
-
-Honest limits
--------------
-* NOT live-tested against Google's servers from this codebase: the wire
-  shapes follow the documented Gemini Live protocol, but model names and
-  fields change -- set ``OMNI_GEMINI_LIVE_MODEL`` to a current Live model
-  and verify against Google's docs before relying on it.
-* Microphone capture / speaker playback of the streamed audio are NOT
-  wired here (that needs PyAudio or similar, deliberately optional).
-  ``run_streaming_or_fallback`` therefore only streams when the caller
-  supplies a ``live_runner`` that owns capture/playback; otherwise it
-  falls back to ``omni.voice.voice_loop``.
-* The API key comes only from the ``GEMINI_API_KEY`` environment
-  variable. It is placed in the websocket URL query (as the API
-  requires), so that URL must never be logged -- see ``redacted_url``.
-* Wake-word detection here is transcript-based polling, not a dedicated
-  low-power wake-word engine; it inherits the accuracy/latency of
-  whatever ``listen`` callable is injected (default: ``omni.voice.listen``).
+"""Experimental Gemini Live frame helpers and injectable test transport.
+Actual websocket networking is disabled until provider handshake, redirects,
+mic capture and device privacy are verified. No default microphone polling.
 """
 import asyncio
+import inspect
+from urllib.parse import urlencode
+from ..privacy import offline
 import base64
 import importlib
 import json
@@ -94,7 +70,7 @@ def build_ws_url(env=None):
     key = get_api_key(env)
     if not key:
         raise ValueError("GEMINI_API_KEY is not set")
-    return f"{WS_ENDPOINT}?key={key}"
+    return WS_ENDPOINT+"?"+urlencode({"key":key})
 
 
 def redacted_url(env=None):
@@ -137,11 +113,17 @@ def audio_chunk_message(pcm_bytes, sample_rate=SAMPLE_RATE):
 
 def frame_pcm_chunks(pcm_bytes, chunk_ms=100, sample_rate=SAMPLE_RATE):
     """Yield audio_chunk_message dicts of ~chunk_ms each (last may be short)."""
+    if not isinstance(pcm_bytes, (bytes, bytearray, memoryview)):
+        raise TypeError("pcm_bytes must be bytes-like raw PCM")
+    data = bytes(pcm_bytes)
+    if len(data) % 2:
+        raise ValueError("16-bit PCM must have an even byte length")
     if chunk_ms <= 0:
         raise ValueError("chunk_ms must be positive")
     step = int(sample_rate * 2 * chunk_ms / 1000)  # 16-bit mono = 2 bytes/sample
     step -= step % 2
-    data = bytes(pcm_bytes)
+    if not step:
+        raise ValueError("Chunk duration must fit at least one sample")
     for start in range(0, len(data), step):
         yield audio_chunk_message(data[start:start + step], sample_rate)
 
@@ -161,29 +143,33 @@ def parse_server_message(raw):
     input_transcript, output_transcript, raw (the decoded object).
     """
     try:
+        if isinstance(raw, (str, bytes)) and len(raw)>4*1024*1024: raise ValueError("Oversized frame")
         msg = json.loads(raw) if isinstance(raw, (str, bytes)) else dict(raw)
+        if not isinstance(msg,dict): raise ValueError("Invalid frame")
     except Exception:
         return {"setup_complete": False, "turn_complete": False,
                 "interrupted": False, "text": "", "audio_b64": [],
                 "input_transcript": "", "output_transcript": "", "raw": raw}
-    content = msg.get("serverContent") or {}
+    def obj(value):
+        return value if isinstance(value,dict) else {}
+    content=obj(msg.get("serverContent"))
     texts, audio = [], []
-    for part in ((content.get("modelTurn") or {}).get("parts") or []):
-        if part.get("text"):
-            texts.append(part["text"])
-        inline = part.get("inlineData") or part.get("inline_data") or {}
-        if inline.get("data"):
-            audio.append(inline["data"])
-    return {
-        "setup_complete": "setupComplete" in msg,
-        "turn_complete": bool(content.get("turnComplete")),
-        "interrupted": bool(content.get("interrupted")),
-        "text": "".join(texts),
-        "audio_b64": audio,
-        "input_transcript": (content.get("inputTranscription") or {}).get("text", ""),
-        "output_transcript": (content.get("outputTranscription") or {}).get("text", ""),
-        "raw": msg,
-    }
+    parts=obj(content.get("modelTurn")).get("parts",[])
+    if not isinstance(parts,list): parts=[]
+    for item in parts:
+        part=obj(item)
+        if isinstance(part.get("text"),str): texts.append(part["text"])
+        inline=obj(part.get("inlineData") or part.get("inline_data"))
+        if isinstance(inline.get("data"),str): audio.append(inline["data"])
+    def transcript(name):
+        value=obj(content.get(name)).get("text","")
+        return value if isinstance(value,str) else ""
+    return {"setup_complete":"setupComplete" in msg,
+            "turn_complete":bool(content.get("turnComplete")),
+            "interrupted":bool(content.get("interrupted")),
+            "text":"".join(texts),"audio_b64":audio,
+            "input_transcript":transcript("inputTranscription"),
+            "output_transcript":transcript("outputTranscription"),"raw":msg}
 
 
 class GeminiLiveClient:
@@ -192,8 +178,9 @@ class GeminiLiveClient:
     ``send(str)``, ``recv()`` and async iteration / ``close()``."""
 
     def __init__(self, env=None, model=None, system_instruction=None,
-                 connect_fn=None, importer=None):
+                 connect_fn=None, importer=None, *, allow_cloud=False):
         self._env = env
+        self.allow_cloud = allow_cloud
         self.model = get_model(env, model)
         self.system_instruction = system_instruction
         self._connect_fn = connect_fn
@@ -208,33 +195,42 @@ class GeminiLiveClient:
     def missing_requirements(self):
         return missing_requirements(env=self._env, importer=self._importer)
 
+    def _require_consent(self):
+        if offline(self._env) or not self.allow_cloud:
+            raise PermissionError("Streaming requires explicit cloud consent")
+
+    async def _send(self, ws, message):
+        self._require_consent()
+        await ws.send(json.dumps(message))
+
     async def connect(self):
         """Open the websocket and send the setup message; returns the socket."""
-        missing = self.missing_requirements()
-        if missing and self._connect_fn is None:
-            raise RuntimeError("Gemini Live unavailable: " + "; ".join(missing))
+        self._require_consent()
         if not get_api_key(self._env):
             raise RuntimeError("Gemini Live unavailable: GEMINI_API_KEY is not set")
-        connect = self._connect_fn
-        if connect is None:
-            websockets = (self._importer or importlib.import_module)("websockets")
-            connect = websockets.connect
-        ws = connect(build_ws_url(self._env))
-        if asyncio.iscoroutine(ws):
+        if self._connect_fn is None:
+            raise RuntimeError("Live network transport is disabled pending handshake and redirect verification")
+        ws = self._connect_fn(build_ws_url(self._env))
+        if inspect.isawaitable(ws):
             ws = await ws
-        await ws.send(json.dumps(setup_message(
-            model=self.model, system_instruction=self.system_instruction)))
+        try:
+            await self._send(ws, setup_message(
+                model=self.model, system_instruction=self.system_instruction))
+        except BaseException:
+            # A failed or cancelled setup never transfers ownership to the caller.
+            await ws.close()
+            raise
         return ws
 
     async def send_pcm(self, ws, pcm_bytes, chunk_ms=100):
         sent = 0
         for frame in frame_pcm_chunks(pcm_bytes, chunk_ms=chunk_ms):
-            await ws.send(json.dumps(frame))
+            await self._send(ws, frame)
             sent += 1
         return sent
 
     async def send_text(self, ws, text):
-        await ws.send(json.dumps(text_message(text)))
+        await self._send(ws, text_message(text))
 
     async def events(self, ws):
         """Yield parse_server_message dicts until the socket closes."""
@@ -264,7 +260,7 @@ def always_listening_loop(dispatch, listen_fn=None, wake_word=WAKE_WORD,
     A failing listen poll is skipped, not fatal. Returns commands dispatched.
     """
     if listen_fn is None:
-        from omni.voice import listen as listen_fn  # lazy: optional mic deps
+        raise ValueError("Always-listening requires a verified on-device wake detector; no default mic polling.")
     sleep_fn = sleep_fn or time.sleep
     dispatched = cycles = 0
     while max_cycles is None or cycles < max_cycles:
@@ -290,21 +286,21 @@ def always_listening_loop(dispatch, listen_fn=None, wake_word=WAKE_WORD,
 
 
 def run_streaming_or_fallback(assistant, env=None, live_runner=None,
-                              fallback_fn=None, importer=None, **fallback_kwargs):
+                              fallback_fn=None, importer=None, allow_cloud=False, **fallback_kwargs):
     """Stream if possible, else run the omni.voice turn-based loop.
 
     ``live_runner(client)`` must own mic capture/playback (not wired here);
     without it, or on any streaming failure, we fall back and say why.
     Returns ("streaming"|"fallback", result).
     """
-    client = GeminiLiveClient(env=env, importer=importer)
-    if live_runner is not None and client.is_available():
+    client = GeminiLiveClient(env=env, importer=importer, allow_cloud=allow_cloud)
+    if allow_cloud and not offline(env) and live_runner is not None and client.is_available():
         try:
             return "streaming", live_runner(client)
         except KeyboardInterrupt:
             raise
         except Exception as exc:  # degrade, don't die
-            print(f"Streaming voice failed ({exc}); using standard voice loop.")
+            print("Streaming voice failed; using local push-to-talk only.")
     else:
         reasons = client.missing_requirements()
         if live_runner is None and not reasons:
@@ -314,4 +310,5 @@ def run_streaming_or_fallback(assistant, env=None, live_runner=None,
             print("Reason: " + "; ".join(reasons))
     if fallback_fn is None:
         from omni.voice import voice_loop as fallback_fn
+    fallback_kwargs.update(backend="local", allow_cloud=False)
     return "fallback", fallback_fn(assistant, **fallback_kwargs)

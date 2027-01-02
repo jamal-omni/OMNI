@@ -4,8 +4,9 @@ Analysis only. This module never places trades, never guarantees
 predictions, and is not financial advice. Stdlib only, no network.
 """
 from __future__ import annotations
+from omni.storage import read_json, rows_for, write_json
+from copy import deepcopy
 
-import json
 import os
 import re
 from pathlib import Path
@@ -28,9 +29,11 @@ def _symbol(value: Any) -> str:
 
 
 def _num(value: Any, name: str, *, positive: bool = False) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a number")
     try:
         n = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f"{name} must be a number") from None
     if n != n or n in (float("inf"), float("-inf")):
         raise ValueError(f"{name} must be finite")
@@ -122,66 +125,68 @@ class Watchlist:
     # -- persistence -------------------------------------------------
     def load(self) -> list[dict]:
         if self.path.exists():
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            raw = data.get("items", []) if isinstance(data, dict) else data
+            data = read_json(self.path)
+            raw = rows_for(data, "items")
             self._items = [self._clean(i) for i in raw]
         else:
             self._items = []
         return self.list()
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        tmp.write_text(json.dumps({"items": self._items}, indent=2),
-                       encoding="utf-8")
-        os.replace(tmp, self.path)
+        write_json(self.path, {"items":self._items})
+
+    def _commit(self, items):
+        write_json(self.path, {"items": items})
+        self._items = items
 
     @staticmethod
     def _clean(item: Mapping[str, Any]) -> dict:
+        alerts = item.get("alerts")
+        if alerts is None:
+            alerts = []
+        if isinstance(alerts, (str, bytes, Mapping)) or not isinstance(alerts, Iterable):
+            raise ValueError("Expected a collection of alerts")
         return {
             "symbol": _symbol(item.get("symbol")),
             "note": str(item.get("note", "")),
-            "alerts": [validate_alert(a) for a in item.get("alerts") or []],
+            "alerts": [validate_alert(a) for a in alerts],
         }
 
     # -- CRUD ---------------------------------------------------------
     def list(self) -> list[dict]:
-        return json.loads(json.dumps(self._items))  # defensive copy
+        return deepcopy(self._items)
 
     def get(self, symbol: str) -> dict | None:
         sym = _symbol(symbol)
-        return next((dict(i, alerts=list(i["alerts"]))
+        return next((deepcopy(i)
                      for i in self._items if i["symbol"] == sym), None)
 
     def add(self, symbol: str, note: str = "",
             alerts: Iterable[Mapping[str, Any]] | None = None) -> dict:
-        item = self._clean({"symbol": symbol, "note": note,
-                            "alerts": list(alerts or [])})
+        item = self._clean({"symbol": symbol, "note": note, "alerts": alerts})
         if self.get(item["symbol"]):
             raise ValueError(f"{item['symbol']} already on watchlist")
-        self._items.append(item)
-        self.save()
+        self._commit([*self._items, item])
         return self.get(item["symbol"])  # type: ignore[return-value]
 
     def update(self, symbol: str, *, note: str | None = None,
                alerts: Iterable[Mapping[str, Any]] | None = None) -> dict:
         sym = _symbol(symbol)
-        for item in self._items:
-            if item["symbol"] == sym:
-                if note is not None:
-                    item["note"] = str(note)
-                if alerts is not None:
-                    item["alerts"] = [validate_alert(a) for a in alerts]
-                self.save()
-                return self.get(sym)  # type: ignore[return-value]
-        raise KeyError(sym)
+        item = self.get(sym)
+        if item is None:
+            raise KeyError(sym)
+        updated = self._clean({"symbol": sym,
+                               "note": item["note"] if note is None else note,
+                               "alerts": item["alerts"] if alerts is None else alerts})
+        self._commit([updated if row["symbol"] == sym else row for row in self._items])
+        return deepcopy(updated)
 
     def remove(self, symbol: str) -> bool:
         sym = _symbol(symbol)
         before = len(self._items)
-        self._items = [i for i in self._items if i["symbol"] != sym]
-        if len(self._items) != before:
-            self.save()
+        kept = [i for i in self._items if i["symbol"] != sym]
+        if len(kept) != before:
+            self._commit(kept)
             return True
         return False
 

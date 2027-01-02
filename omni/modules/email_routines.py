@@ -1,15 +1,19 @@
 """Email triage, draft replies, and local routines for OMNI.
 
 Stdlib-only and offline-testable. Nothing here sends mail by default:
-``send()`` is blocked unless called with ``approval=True`` *and* an SMTP
+``send()`` is blocked unless called with ``a trusted per-message approval callback`` *and* an SMTP
 ``config`` dict supplied by the caller (credentials are never stored here).
 """
 from __future__ import annotations
+from omni.storage import read_json, rows_for, write_json
 
 import json
 import os
 import re
 import smtplib
+import ssl
+from types import MappingProxyType
+from ..privacy import offline
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, time, timedelta
 from email import policy
@@ -61,6 +65,12 @@ class DraftReply:
     in_reply_to: str = ""
 
 
+def _html_text(text):
+    text = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", text)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)
+    return re.sub(r"[ \t]+", " ", text).strip()
+
+
 def _body_of(msg) -> str:
     if msg.is_multipart():
         plain, html = [], []
@@ -75,17 +85,13 @@ def _body_of(msg) -> str:
             (plain if part.get_content_subtype() == "plain" else html).append(text)
         if plain:
             return "\n".join(plain).strip()
-        text = "\n".join(html)
-        text = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", text)
-        text = re.sub(r"(?s)<[^>]+>", " ", text)
-        return re.sub(r"[ \t]+", " ", text).strip()
+        return _html_text("\n".join(html))
     try:
-        return str(msg.get_content()).strip()
+        text = str(msg.get_content()).strip()
     except Exception:
         payload = msg.get_payload(decode=True)
-        if payload:
-            return payload.decode("utf-8", "replace").strip()
-        return str(msg.get_payload() or "").strip()
+        text = (payload.decode("utf-8", "replace") if payload else str(msg.get_payload() or "")).strip()
+    return _html_text(text) if msg.get_content_type() == "text/html" else text
 
 
 def parse_email(raw) -> ParsedEmail:
@@ -96,9 +102,9 @@ def parse_email(raw) -> ParsedEmail:
         msg = Parser(policy=policy.default).parsestr(str(raw))
     headers = {k.lower(): str(v) for k, v in msg.items()}
     if not headers:  # bare text, no header block
-        return ParsedEmail(body=str(raw).strip())
-    recipients = [a.strip() for a in
-                  re.split(r",(?![^<]*>)", headers.get("to", "")) if a.strip()]
+        text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+        return ParsedEmail(body=text.strip())
+    recipients = [str(a) for h in msg.get_all("to", []) for a in h.addresses]
     return ParsedEmail(sender=headers.get("from", ""), recipients=recipients,
                        subject=headers.get("subject", ""),
                        date=headers.get("date", ""), body=_body_of(msg),
@@ -181,33 +187,37 @@ def build_draft_reply(email, note: str = None, tone: str = "polite",
                       body=body, in_reply_to=e.headers.get("message-id", ""))
 
 
-def send(draft: DraftReply, approval: bool = False, config: dict = None) -> dict:
-    """Send a draft ONLY with explicit approval and caller-supplied config.
-
-    config keys: host, port (587), from, username, password, use_tls (True),
-    timeout (30). A test may inject config['smtp_factory'] (callable taking
-    (host, port, timeout) and returning an SMTP-like object). Without
-    approval or config this returns a blocked result and sends nothing.
-    """
-    if approval is not True:
-        return {"status": "blocked", "reason": "explicit approval=True required"}
+def send(draft: DraftReply, approval=None, config: dict = None) -> dict:
+    """Send only after trusted UI approval of an exact immutable preview."""
+    if offline() or not callable(approval):
+        return {"status":"blocked","reason":"Trusted per-message approval callback required; offline mode blocks SMTP"}
     if not config or not config.get("host") or not config.get("from"):
-        return {"status": "blocked",
-                "reason": "SMTP config with 'host' and 'from' required"}
-    msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = config["from"], draft.to, draft.subject
-    if draft.in_reply_to:
-        msg["In-Reply-To"] = draft.in_reply_to
-    msg.set_content(draft.body)
-    factory = config.get("smtp_factory") or smtplib.SMTP
-    with factory(config["host"], int(config.get("port", 587)),
-                 timeout=int(config.get("timeout", 30))) as smtp:
-        if config.get("use_tls", True) and hasattr(smtp, "starttls"):
-            smtp.starttls()
-        if config.get("username"):
-            smtp.login(config["username"], config.get("password", ""))
-        smtp.send_message(msg)
-    return {"status": "sent", "to": draft.to, "subject": draft.subject}
+        return {"status":"blocked","reason":"SMTP host and from required"}
+    config=dict(config)
+    if config.get("use_tls",True) is not True:
+        return {"status":"blocked","reason":"Authenticated TLS is mandatory"}
+    try:
+        msg=EmailMessage()
+        msg["From"],msg["To"],msg["Subject"]=config["from"],draft.to,draft.subject
+        if draft.in_reply_to: msg["In-Reply-To"]=draft.in_reply_to
+        msg.set_content(draft.body)
+        preview=MappingProxyType({"from":str(msg["From"]),"to":str(msg["To"]),
+                                 "subject":str(msg["Subject"]),"body":msg.get_content(),
+                                 "in_reply_to":str(msg.get("In-Reply-To","")),
+                                 "host":str(config["host"]),"port":int(config.get("port",587))})
+        if approval(preview) is not True:
+            return {"status":"blocked","reason":"Message not approved"}
+        if offline(): return {"status":"blocked","reason":"Offline mode"}
+        factory=config.get("smtp_factory") or smtplib.SMTP
+        with factory(preview["host"],preview["port"],timeout=30) as smtp:
+            smtp.starttls(context=ssl.create_default_context())
+            if config.get("username"):
+                smtp.login(config["username"],config.get("password",""))
+            refused=smtp.send_message(msg)
+            if refused: return {"status":"partial","reason":"One or more recipients refused"}
+        return {"status":"sent","to":preview["to"],"subject":preview["subject"]}
+    except Exception:
+        return {"status":"failed","reason":"SMTP or approval failed; details withheld for privacy"}
 
 
 send_email = send  # alias; same approval gate
@@ -225,18 +235,22 @@ class Routine:
     last_run: str = None  # ISO datetime of last completed run
 
     def __post_init__(self):
-        if not str(self.name).strip():
+        if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("routine name must not be empty")
         if not str(self.schedule).strip():
             raise ValueError("routine schedule must not be empty")
-        self.steps = [str(s) for s in (self.steps or [])]
+        if not isinstance(self.steps, (list, tuple)) or not isinstance(self.enabled, bool):
+            raise ValueError("Invalid routine steps or enabled flag")
+        if self.last_run is not None:
+            _parse_iso(self.last_run)
+        self.steps = [str(s) for s in self.steps]
         parse_schedule(self.schedule)  # validate early
 
     @classmethod
     def from_dict(cls, data: dict) -> "Routine":
-        return cls(name=data["name"], schedule=data["schedule"],
+        return cls(name=data.get("name"), schedule=data.get("schedule"),
                    steps=data.get("steps", []),
-                   enabled=bool(data.get("enabled", True)),
+                   enabled=data.get("enabled", True),
                    last_run=data.get("last_run"))
 
     def to_dict(self) -> dict:
@@ -289,9 +303,10 @@ def next_run(routine: Routine, now: datetime = None):
     now = now or datetime.now()
     spec = parse_schedule(routine.schedule)
     if spec["kind"] == "interval":
-        base = _parse_iso(routine.last_run) or now
-        nxt = base + timedelta(minutes=spec["minutes"])
-        return nxt if nxt > now else now + timedelta(minutes=spec["minutes"])
+        base = _parse_iso(routine.last_run, now) or now
+        interval = timedelta(minutes=spec["minutes"])
+        periods = max(1, (now - base) // interval + 1)
+        return base + periods * interval
     for offset in range(8):
         day = (now + timedelta(days=offset)).date()
         cand = datetime.combine(day, spec["time"], tzinfo=now.tzinfo)
@@ -300,13 +315,16 @@ def next_run(routine: Routine, now: datetime = None):
     return None  # unreachable for valid specs
 
 
-def _parse_iso(value):
-    if not value:
+def _parse_iso(value, now=None):
+    """Naive timestamps represent local wall time, as written by mark_run."""
+    if value is None:
         return None
-    try:
-        return datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
+    last = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if now is not None and (last.tzinfo is None) != (now.tzinfo is None):
+        if now.tzinfo is None:
+            return last.astimezone().replace(tzinfo=None)
+        return last.astimezone(now.tzinfo)
+    return last
 
 
 def is_due(routine: Routine, now: datetime = None) -> bool:
@@ -315,7 +333,7 @@ def is_due(routine: Routine, now: datetime = None) -> bool:
         return False
     now = now or datetime.now()
     spec = parse_schedule(routine.schedule)
-    last = _parse_iso(routine.last_run)
+    last = _parse_iso(routine.last_run, now)
     if spec["kind"] == "interval":
         return last is None or (now - last) >= timedelta(minutes=spec["minutes"])
     for offset in range(8):  # most recent scheduled slot <= now
@@ -343,17 +361,12 @@ class RoutineStore:
     def load(self) -> list:
         if not self.path.exists():
             return []
-        data = json.loads(self.path.read_text(encoding="utf-8"))
-        rows = data.get("routines", []) if isinstance(data, dict) else data
+        data = read_json(self.path)
+        rows = rows_for(data, "routines")
         return [Routine.from_dict(r) for r in rows]
 
     def save(self, routines) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps({"routines": [r.to_dict() for r in routines]},
-                             indent=2)
-        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        tmp.write_text(payload, encoding="utf-8")
-        os.replace(tmp, self.path)  # atomic on same filesystem
+        write_json(self.path, {"routines": [r.to_dict() for r in routines]})  # atomic on same filesystem
 
     def add(self, routine: Routine) -> Routine:
         routines = [r for r in self.load() if r.name != routine.name]

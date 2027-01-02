@@ -132,7 +132,7 @@ class TestClient(unittest.TestCase):
             seen_urls.append(url)
             return sock
 
-        client = sv.GeminiLiveClient(env=KEY, connect_fn=connect,
+        client = sv.GeminiLiveClient(env=KEY, connect_fn=connect, allow_cloud=True,
                                      importer=fake_importer_ok)
 
         async def run():
@@ -151,7 +151,7 @@ class TestClient(unittest.TestCase):
         self.assertTrue(events[1]["turn_complete"])
 
     def test_connect_without_key_raises(self):
-        client = sv.GeminiLiveClient(env={}, importer=fake_importer_ok)
+        client = sv.GeminiLiveClient(env={}, importer=fake_importer_ok, allow_cloud=True)
         with self.assertRaises(RuntimeError):
             asyncio.run(client.connect())
 
@@ -227,7 +227,7 @@ class TestFallback(unittest.TestCase):
     def test_streaming_when_runner_supplied(self):
         mode, result = sv.run_streaming_or_fallback(
             assistant=object(), env=KEY, importer=fake_importer_ok,
-            live_runner=lambda client: "live",
+            live_runner=lambda client: "live", allow_cloud=True,
             fallback_fn=lambda a, **kw: "wrong")
         self.assertEqual((mode, result), ("streaming", "live"))
 
@@ -236,7 +236,7 @@ class TestFallback(unittest.TestCase):
             raise RuntimeError("socket closed")
         mode, result = sv.run_streaming_or_fallback(
             assistant=object(), env=KEY, importer=fake_importer_ok,
-            live_runner=boom, fallback_fn=lambda a, **kw: "recovered")
+            live_runner=boom, allow_cloud=True, fallback_fn=lambda a, **kw: "recovered")
         self.assertEqual((mode, result), ("fallback", "recovered"))
 
 

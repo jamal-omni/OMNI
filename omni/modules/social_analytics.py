@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,10 +29,20 @@ def parse_number(value) -> float:
 
 
 def _int(value) -> int:
-    return int(round(parse_number(value)))
+    if isinstance(value, bool):
+        raise ValueError("Expected a numeric metric")
+    try:
+        number = parse_number(value)
+    except OverflowError as exc:
+        raise ValueError("Metric outside numeric range") from exc
+    if not math.isfinite(number) or number < 0:
+        raise ValueError("Metrics must be finite non-negative counts")
+    return round(number)
 
 
 def _pick(data: dict, *keys, default=None):
+    if not isinstance(data, dict):
+        raise ValueError("Expected a metrics object")
     lower = {str(k).strip().lower(): v for k, v in data.items()}
     for key in keys:
         if key in lower and lower[key] not in (None, ""):
@@ -96,6 +107,8 @@ class ChannelMetrics:
         post_list = []
         if isinstance(posts_field, list):  # posts given as detail rows
             raw_posts, posts_field = posts_field, len(posts_field)
+        if raw_posts is not None and not isinstance(raw_posts, list):
+            raise ValueError("Expected a list of posts")
         platform = str(_pick(data, "platform", "channel", "name", default=""))
         for row in raw_posts or []:
             post = PostMetrics.from_dict(row)
@@ -174,16 +187,21 @@ rank_posts = best_posts
 
 def parse_csv(text: str) -> list:
     """CSV with a header row -> [ChannelMetrics]. Extra columns ignored."""
-    rows = [r for r in csv.DictReader(io.StringIO(text))
-            if any((v or "").strip() for v in r.values() if v)]
-    return [ChannelMetrics.from_dict(r) for r in rows]
+    rows = csv.DictReader(io.StringIO(text))
+    try:
+        return [ChannelMetrics.from_dict(row) for row in rows
+                if any((value or "").strip() for key, value in row.items() if key)]
+    except csv.Error as exc:
+        raise ValueError("Invalid metrics CSV") from exc
 
 
 def parse_json(text: str) -> list:
     """JSON list of channels, {'channels': [...]}, or one channel object."""
     data = json.loads(text)
     if isinstance(data, dict):
-        data = data.get("channels") or data.get("platforms") or [data]
+        data = data.get("channels", data.get("platforms", [data]))
+    if not isinstance(data, list):
+        raise ValueError("Expected a list of channels")
     return [ChannelMetrics.from_dict(r) for r in data]
 
 

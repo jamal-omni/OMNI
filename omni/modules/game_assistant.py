@@ -4,8 +4,9 @@ Planning/notes only. No anti-cheat evasion, no bypassing game rules,
 and no spending without explicit user approval. Stdlib only.
 """
 from __future__ import annotations
+from omni.storage import read_json, rows_for, write_json
+from copy import deepcopy
 
-import json
 import os
 import time
 import uuid
@@ -33,9 +34,11 @@ _SPEND_TERMS = ("spend", "buy", "purchase", "pay", "checkout")
 
 def _num(value: Any, name: str, *, positive: bool = False,
          nonnegative: bool = False) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a number")
     try:
         n = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f"{name} must be a number") from None
     if n != n or n in (float("inf"), float("-inf")):
         raise ValueError(f"{name} must be finite")
@@ -149,22 +152,34 @@ class GameAssistant:
 
     # -- persistence -------------------------------------------------
     def load(self) -> dict:
-        if self.path.exists():
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                for key in self._data:
-                    if isinstance(raw.get(key), list):
-                        self._data[key] = raw[key]
+        raw = read_json(self.path) if self.path.exists() else {k: [] for k in self._data}
+        if not isinstance(raw, dict) or not raw.keys() & self._data.keys():
+            raise ValueError("Invalid game store")
+        data = {k: rows_for(raw, k) if k in raw else [] for k in self._data}
+        for timer in data["timers"]:
+            _num(timer.get("due_ts"), "due_ts")
+            if not isinstance(timer.get("done", False), bool):
+                raise ValueError("Invalid timer status")
+        self._data = data
         return self._copy()
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        tmp.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
-        os.replace(tmp, self.path)
+        write_json(self.path, self._data)
 
     def _copy(self) -> dict:
-        return json.loads(json.dumps(self._data))
+        return deepcopy(self._data)
+
+    def _commit(self, key, rows):
+        data = {**self._data, key: rows}
+        write_json(self.path, data)
+        self._data = data
+
+    def _remove(self, key, item_id):
+        kept = [row for row in self._data[key] if row.get("id") != item_id]
+        if len(kept) == len(self._data[key]):
+            return False
+        self._commit(key, kept)
+        return True
 
     # -- timers --------------------------------------------------------
     def add_timer(self, name: str, minutes: float | None = None,
@@ -178,8 +193,7 @@ class GameAssistant:
         timer = {"id": uuid.uuid4().hex[:8], "name": _text(name, "timer name"),
                  "note": str(note), "created_at": _iso(created),
                  "due_at": _iso(due), "due_ts": due, "done": False}
-        self._data["timers"].append(timer)
-        self.save()
+        self._commit("timers", [*self._data["timers"], timer])
         return dict(timer)
 
     def list_timers(self, include_done: bool = False) -> list[dict]:
@@ -192,21 +206,15 @@ class GameAssistant:
                 if not t.get("done") and float(t.get("due_ts", 0)) <= at]
 
     def complete_timer(self, timer_id: str) -> bool:
-        for t in self._data["timers"]:
+        timers = self._data["timers"]
+        for index, t in enumerate(timers):
             if t.get("id") == timer_id and not t.get("done"):
-                t["done"] = True
-                self.save()
+                self._commit("timers", [*timers[:index], {**t, "done": True}, *timers[index+1:]])
                 return True
         return False
 
     def remove_timer(self, timer_id: str) -> bool:
-        before = len(self._data["timers"])
-        self._data["timers"] = [t for t in self._data["timers"]
-                                if t.get("id") != timer_id]
-        if len(self._data["timers"]) != before:
-            self.save()
-            return True
-        return False
+        return self._remove("timers", timer_id)
 
     # -- reward planner -------------------------------------------------
     def add_task(self, name: str, reward: float, minutes: float,
@@ -216,21 +224,14 @@ class GameAssistant:
                 "minutes": _num(minutes, "minutes", positive=True),
                 "note": str(note), "repeatable": bool(repeatable)}
         task["value_per_minute"] = round(task["reward"] / task["minutes"], 6)
-        self._data["tasks"].append(task)
-        self.save()
+        self._commit("tasks", [*self._data["tasks"], task])
         return dict(task)
 
     def list_tasks(self) -> list[dict]:
         return [dict(t) for t in self._data["tasks"]]
 
     def remove_task(self, task_id: str) -> bool:
-        before = len(self._data["tasks"])
-        self._data["tasks"] = [t for t in self._data["tasks"]
-                               if t.get("id") != task_id]
-        if len(self._data["tasks"]) != before:
-            self.save()
-            return True
-        return False
+        return self._remove("tasks", task_id)
 
     def plan_session(self, available_minutes: float,
                      tasks: Iterable[Mapping[str, Any]] | None = None) -> dict:
@@ -247,14 +248,13 @@ class GameAssistant:
                  "summary": _text(summary, "summary"),
                  "minutes": (_num(minutes, "minutes", nonnegative=True)
                              if minutes is not None else None),
-                 "rewards": rewards, "learnings": str(learnings),
+                 "rewards": deepcopy(rewards), "learnings": str(learnings),
                  "tags": [str(t) for t in tags or []]}
-        self._data["sessions"].append(entry)
-        self.save()
-        return dict(entry)
+        self._commit("sessions", [*self._data["sessions"], entry])
+        return deepcopy(entry)
 
     def list_sessions(self, limit: int | None = None) -> list[dict]:
-        rows = [dict(s) for s in self._data["sessions"]]
+        rows = deepcopy(self._data["sessions"])
         return rows[-limit:] if limit else rows
 
     def add_note(self, note: str,
@@ -262,15 +262,14 @@ class GameAssistant:
         entry = {"id": uuid.uuid4().hex[:8], "at": _iso(time.time()),
                  "note": _text(note, "note"),
                  "tags": [str(t) for t in tags or []]}
-        self._data["notes"].append(entry)
-        self.save()
-        return dict(entry)
+        self._commit("notes", [*self._data["notes"], entry])
+        return deepcopy(entry)
 
     # Learning-note aliases (same store).
     add_learning_note = add_note
 
     def list_notes(self, limit: int | None = None) -> list[dict]:
-        rows = [dict(n) for n in self._data["notes"]]
+        rows = deepcopy(self._data["notes"])
         return rows[-limit:] if limit else rows
 
     list_learning_notes = list_notes
