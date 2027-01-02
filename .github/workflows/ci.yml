@@ -2,13 +2,19 @@ name: Offline test and package
 on:
   push:
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Push and PR checks use Intel while the hosted Apple silicon pool is constrained.
+        # Run this workflow manually for the same checks on Apple silicon.
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - ${{ github.event_name == 'workflow_dispatch' && 'macos-latest' || 'macos-15-intel' }}
         python: ['3.10', '3.12']
     runs-on: ${{ matrix.os }}
     steps:
